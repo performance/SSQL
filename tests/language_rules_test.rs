@@ -488,6 +488,22 @@ const CASES: &[Case] = &[
     Case { name: "external_parameter_compound_anusvara_rejected", ssql: "लक्ष्यम् इति बाह्यसंज्ञा । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("Use `बाह्या सञ्ज्ञा`") }, // lexicon-allow
     // External values are numbered per statement in declaration order, one
     // number per value however often it is used (owner decision 2026-12-07).
+    // --- A name the source introduces is nominative whatever its ending: `-तः` is not read as an ablative, `-नः`/`-याः` as a genitive, `-सु` as a locative ---
+    Case { name: "external_value_ending_tah_in_filter", ssql: "नवस्रोतः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् नवस्रोतः इत्यनेन समम् अस्ति इति नियमेन मूल्यम् आह्रियताम् ।", expect: Compiles("WHERE t1.title = ?1") },
+    Case { name: "external_value_ending_nah_in_filter", ssql: "लक्ष्यजनः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् लक्ष्यजनः इत्यनेन समम् अस्ति इति नियमेन मूल्यम् आह्रियताम् ।", expect: Compiles("WHERE t1.title = ?1") },
+    Case { name: "external_value_ending_yaah_in_filter", ssql: "नवविद्याः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् नवविद्याः इत्यनेन समम् अस्ति इति नियमेन मूल्यम् आह्रियताम् ।", expect: Compiles("WHERE t1.title = ?1") },
+    Case { name: "external_value_ending_su_in_filter", ssql: "लक्ष्यवसु इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् लक्ष्यवसु इत्यनेन समम् अस्ति इति नियमेन मूल्यम् आह्रियताम् ।", expect: Compiles("WHERE t1.title = ?1") },
+    Case { name: "external_value_ending_tah_inserted", ssql: "नवस्रोतः इति बाह्या सञ्ज्ञा । नवदूतः इति बाह्या सञ्ज्ञा । पुस्तकेषु शीर्षकम् नवस्रोतः इति च मूल्यम् नवदूतः इति च निवेश्येताम् ।", expect: Compiles("INSERT INTO books (title, price) VALUES (?1, ?2);") },
+    Case { name: "external_value_ending_tah_changed", ssql: "नवदूतः इति बाह्या सञ्ज्ञा । लक्ष्यस्रोतः इति बाह्या सञ्ज्ञा । पुस्तकेषु अङ्कः लक्ष्यस्रोतः इत्यनेन समः अस्ति इति नियमेन मूल्यम् नवदूतः इति परिवर्त्यताम् ।", expect: Compiles("UPDATE books SET price = ?1 WHERE isbn = ?2;") },
+    Case { name: "external_value_ending_tah_limit_offset", ssql: "पृष्ठदूतः इति बाह्या सञ्ज्ञा । पृष्ठस्रोतः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण पृष्ठदूतः इति मित्या पृष्ठस्रोतः इति अपसारेण शीर्षकम् आह्रियताम् ।", expect: Compiles("LIMIT ?1 OFFSET ?2;") },
+    Case { name: "external_value_ending_tah_still_must_be_used", ssql: "नवस्रोतः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("`नवस्रोतः` is declared as an external value") },
+    Case { name: "external_value_ending_tah_still_must_be_declared", ssql: "पुस्तकेभ्यः शीर्षकम् नवस्रोतः इत्यनेन समम् अस्ति इति नियमेन मूल्यम् आह्रियताम् ।", expect: Rejects("") },
+    Case { name: "alias_ending_tah", ssql: "पुस्तकेभ्यः शीर्षकम् मुख्यस्रोतः इति आख्या च मूल्यम् च आह्रियेताम् ।", expect: Compiles("SELECT t1.title AS मुख्यस्रोतः, t1.price FROM books t1") },
+    Case { name: "alias_ending_nah", ssql: "पुस्तकेभ्यः शीर्षकम् मुख्यजनः इति आख्या च मूल्यम् च आह्रियेताम् ।", expect: Compiles("SELECT t1.title AS मुख्यजनः, t1.price FROM books t1") },
+    Case { name: "alias_ending_yaah", ssql: "पुस्तकेभ्यः शीर्षकम् मुख्यविद्याः इति आख्या च मूल्यम् च आह्रियेताम् ।", expect: Compiles("SELECT t1.title AS मुख्यविद्याः, t1.price FROM books t1") },
+    Case { name: "alias_ending_su", ssql: "पुस्तकेभ्यः शीर्षकम् मुख्यवसु इति आख्या च मूल्यम् च आह्रियेताम् ।", expect: Compiles("SELECT t1.title AS मुख्यवसु, t1.price FROM books t1") },
+    // An ablative in -तः of a declared column is still an ablative.
+    Case { name: "column_ablative_tah_unchanged", ssql: "पुस्तकेभ्यः मूल्यतः १० विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT t1.price - 10 FROM books t1") },
     Case { name: "external_values_in_declaration_order", ssql: "नवमूल्यम् इति बाह्या सञ्ज्ञा । लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेषु अङ्कः लक्ष्यम् इत्यनेन समः अस्ति इति नियमेन मूल्यम् नवमूल्यम् इति परिवर्त्यताम् ।", expect: Compiles("UPDATE books SET price = ?1 WHERE isbn = ?2;") },
     Case { name: "external_value_reused_keeps_number", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति वा प्रकाशनवर्षम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति वा इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE (t1.price > ?1 OR t1.publication_year > ?1)") },
     Case { name: "external_values_numbered_per_statement", ssql: "क इति बाह्या सञ्ज्ञा । ख इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् ख इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् । पुस्तकेभ्यः मूल्यम् क इत्यस्मात् अधिकम् अस्ति इति नियमेन अङ्कः आह्रियताम् ।", expect: Compiles("WHERE t1.price > ?1; SELECT t2.isbn FROM books t2 WHERE t2.price > ?1;") },
@@ -640,6 +656,45 @@ fn bind_order_is_written_above_the_statement() {
         let sql = compile_ssql_with_schema_source(query, SCHEMA, dialect).expect(query);
         assert!(sql.contains(expected), "{}", sql);
     }
+}
+
+/// A name the source introduces (an external value or an alias) is a
+/// nominative noun; its case was once guessed from its ending, so a name in
+/// `-तः`, `-नः`, `-याः` or `-सु` failed to declare. Every name, in every place a
+/// value or alias stands, on both dialects, and the SQL runs in SQLite.
+#[test]
+fn introduced_names_are_nominative_whatever_their_ending() {
+    let conn = sqlite_with_schema();
+    let names = [
+        "नवस्रोतः", "लक्ष्यदूतः", "नवपरिचयस्रोतः", "लक्ष्यजनः", "नवविद्याः", "लक्ष्यवसु",
+        "नवसङ्केतः", "नवगुणः", "लक्ष्यमतिः", "नवशीर्षकम्", "लक्ष्यभाषा", "नवनदी",
+    ];
+    let mut failures = Vec::new();
+    for name in names {
+        let uses = [
+            (format!("{n} इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् {n} इत्यनेन समम् अस्ति इति नियमेन मूल्यम् आह्रियताम् ।", n = name), "WHERE t1.title = {p}1"),
+            (format!("{n} इति बाह्या सञ्ज्ञा । पुस्तकेषु शीर्षकम् {n} इति निवेश्यताम् ।", n = name), "INSERT INTO books (title) VALUES ({p}1);"),
+            (format!("{n} इति बाह्या सञ्ज्ञा । पुस्तकेषु सर्वत्र शीर्षकम् {n} इति परिवर्त्यताम् ।", n = name), "UPDATE books SET title = {p}1;"),
+            (format!("{n} इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण {n} इति मित्या शीर्षकम् आह्रियताम् ।", n = name), "LIMIT {p}1;"),
+            (format!("पुस्तकेभ्यः शीर्षकम् {n} इति आख्या आह्रियताम् ।", n = name), "SELECT t1.title AS {n} FROM books t1"),
+        ];
+        for (query, expected) in &uses {
+            for (dialect, p) in [(SQLDialect::SQLite, "?"), (SQLDialect::PostgreSQL, "$")] {
+                let expected = normalise(&expected.replace("{p}", p).replace("{n}", name));
+                match compile_ssql_with_schema_source(query, SCHEMA, dialect) {
+                    Ok(sql) if !normalise(&sql).contains(&expected) => failures.push(format!("{}: expected `{}`, got `{}`", query, expected, normalise(&sql))),
+                    Ok(sql) if p == "?" => {
+                        if let Err(e) = prepare_in_order(&conn, &sql) {
+                            failures.push(format!("{}: invalid in SQLite ({}): `{}`", query, e, normalise(&sql)));
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => failures.push(format!("{} ({:?}): {:#}", query, p, e)),
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }
 
 #[test]

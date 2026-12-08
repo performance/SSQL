@@ -608,6 +608,7 @@ pub fn convert_tokens(lexer_tokens: Vec<LexerToken>) -> Vec<Token> {
 /// Convert enriched Vibhakti tokens to Parser tokens
 
 pub fn convert_vibhakti_tokens(vibhakti_tokens: Vec<crate::types::VibhaktiToken>) -> Vec<Token> {
+    let introduced = introduced_names(&vibhakti_tokens);
     vibhakti_tokens.into_iter().map(|vt| {
         let text = vt.text.as_str();
         
@@ -685,6 +686,11 @@ pub fn convert_vibhakti_tokens(vibhakti_tokens: Vec<crate::types::VibhaktiToken>
                         pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
                     },
                 }
+            } else if introduced.contains(text) {
+                // A name the source itself introduces is a nominative noun
+                // wherever it appears; its ending says nothing about case
+                // (`नवस्रोतः` is not an ablative, `लक्ष्यजनः` not a genitive).
+                default_prathama(text, vt.pratipadika.clone())
             } else {
                 // No forms -> Try Heuristic (classify_by_ending)
                 let heuristic = classify_by_ending(text, vt.pratipadika.clone());
@@ -696,6 +702,26 @@ pub fn convert_vibhakti_tokens(vibhakti_tokens: Vec<crate::types::VibhaktiToken>
             parsed
         }
     }).collect()
+}
+
+/// Names the source introduces and the schema does not know: an external
+/// value (`<name> इति बाह्या सञ्ज्ञा`) and an alias (`<name> इति आख्या`). The
+/// grammar puts each in the nominative, so its case must not be guessed from
+/// its ending, which `classify_by_ending` would do (`-तः` ablative, `-नः`
+/// genitive, `-याः` genitive, `-सु` locative).
+fn introduced_names(tokens: &[crate::types::VibhaktiToken]) -> std::collections::HashSet<String> {
+    let text = |i: usize| tokens.get(i).map(|t| t.text.as_str());
+    (0..tokens.len())
+        .filter(|&i| {
+            tokens[i].possible_forms.is_empty()
+                && text(i + 1) == Some("इति")
+                && (text(i + 2) == Some("आख्या")
+                    || (text(i + 2) == Some("बाह्या") && text(i + 3) == Some("सञ्ज्ञा")))
+                && matches!(classify_identifier(&tokens[i].text), Token::Identifier(_))
+                && tokens[i].text.chars().next().is_some_and(|c| ('\u{0900}'..='\u{097F}').contains(&c) && !('०'..='९').contains(&c))
+        })
+        .map(|i| tokens[i].text.clone())
+        .collect()
 }
 
 /// Words the grammar matches by their spelling rather than as tokens (UDF
@@ -1500,7 +1526,12 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         };
     }
     
-    // Default: Prathama (subject/column)
+    default_prathama(text, preset_pratipadika)
+}
+
+/// A nominative singular, with the stem guessed by stripping a nominative
+/// ending when none is given.
+fn default_prathama(text: &str, preset_pratipadika: Option<String>) -> Token {
     let pratipadika = if let Some(p) = preset_pratipadika {
         p
     } else {

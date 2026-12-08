@@ -83,6 +83,9 @@ SSQL/
    reasoning (which vibhakti/rule applies and why) in the PR description,
    since that's usually the crux of the review.
 
+Versions and releases follow [RELEASING.md](RELEASING.md); what changed in each
+release is in [CHANGELOG.md](CHANGELOG.md).
+
 See `docs/reference/constitution.md` for the project's core design philosophy
 (graphemic purity, grammar-driven semantics) and `src/design/rules.md` for
 the grammar rules the parser implements.

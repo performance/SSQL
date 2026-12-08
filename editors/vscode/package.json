@@ -2,7 +2,7 @@
     "name": "ssql",
     "displayName": "SSQL (Samskrit SQL)",
     "description": "Language support for SSQL (Samskrtam Structured Query Language)",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "publisher": "samssql",
     "readme": "README.md",
     "private": true,

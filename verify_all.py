@@ -948,7 +948,8 @@ def verify_doc_blocks():
     tutorials (GUIDE, PROJECT and README files, the reference docs, the
     Python package docs) must compile in strict mode against its project's
     schema, so a document cannot keep showing a form the language dropped.
-    The papers under review are excluded."""
+    The papers under review are excluded, and so is CHANGELOG.md, which
+    records the forms each release dropped."""
     import tempfile
 
     listed = subprocess.run(["git", "ls-files", "*.md"], cwd=BASE_DIR, capture_output=True, text=True).stdout.split()
@@ -957,7 +958,7 @@ def verify_doc_blocks():
     failed = 0
     with tempfile.TemporaryDirectory() as tmpdir:
         for rel in sorted(listed):
-            if rel.startswith(skip):
+            if rel.startswith(skip) or rel == "CHANGELOG.md":
                 continue
             with open(os.path.join(BASE_DIR, rel), "r", encoding="utf-8") as f:
                 text = f.read()

@@ -66,6 +66,10 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
+      # One version across the compiler, server, wheel, WASM, extension and site (RELEASING.md).
+      - name: Artifact versions agree
+        run: uv run python3 scripts/bump_version.py --check
+
       # Both dialects: compile, execute, cross-dialect agreement, golden
       # results, tutorial snippets vs their paired SQL, quizzes, and
       # freshness of committed compiled SQL.
