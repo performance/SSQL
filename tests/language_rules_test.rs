@@ -189,7 +189,13 @@ const CASES: &[Case] = &[
     Case { name: "window_in_filter_rejected", ssql: "पुस्तकेभ्यः श्रेणी यत्र मूल्यस्य अनुसारम् अवरोहक्रमेण ३ इत्यस्याः न्यूना अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("cannot be used in them") },
     Case { name: "in_subquery_two_columns_rejected", ssql: "पुस्तकेभ्यः सङ्ख्या यत् विक्रयणवस्तुभ्यः पुस्तकसङ्ख्या च परिमाणम् च आह्रियेताम् इति इत्यासु अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("returns one column; this one returns 2") },
     Case { name: "update_same_column_twice_rejected", ssql: "पुस्तकेषु सर्वत्र मूल्यम् १ इति च मूल्यम् २ इति च परिवर्त्येताम् ।", expect: Rejects("`मूल्यम्` is changed twice") },
-    Case { name: "insert_same_column_twice_rejected", ssql: "पुस्तकेषु शीर्षकम् \"क\" च शीर्षकम् \"ख\" च निवेश्येताम् ।", expect: Rejects("`शीर्षकम्` is inserted twice") },
+    Case { name: "insert_same_column_twice_rejected", ssql: "पुस्तकेषु शीर्षकम् \"क\" इति च शीर्षकम् \"ख\" इति च निवेश्येताम् ।", expect: Rejects("`शीर्षकम्` is inserted twice") },
+    // LIMIT and OFFSET each take `इति`, and either may be an external value
+    // (owner decision 2026-12-07).
+    Case { name: "limit_offset_with_iti", ssql: "पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण ५ इति मित्या २ इति अपसारेण शीर्षकम् आह्रियताम् ।", expect: Compiles("LIMIT 5 OFFSET 2") },
+    Case { name: "offset_without_iti_rejected", ssql: "पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण ५ इति मित्या २ अपसारेण शीर्षकम् आह्रियताम् ।", expect: Rejects("an OFFSET is given as a LIMIT is, with `इति`") },
+    Case { name: "limit_offset_external_values", ssql: "पृष्ठपरिमाणम् इति बाह्या सञ्ज्ञा । पृष्ठारम्भः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण पृष्ठपरिमाणम् इति मित्या पृष्ठारम्भः इति अपसारेण शीर्षकम् आह्रियताम् ।", expect: Compiles("LIMIT ?1 OFFSET ?2;") },
+    Case { name: "limit_column_rejected", ssql: "पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण शीर्षकम् इति मित्या शीर्षकम् आह्रियताम् ।", expect: Rejects("takes a whole number of rows, or an external value") },
     Case { name: "limit_fraction_rejected", ssql: "पुस्तकेभ्यः २.५ इति मित्या शीर्षकम् आह्रियताम् ।", expect: Rejects("takes a whole number of rows") },
     Case { name: "set_op_branch_limit_rejected", ssql: "ग्राहकेभ्यः नाम आरोहः इति क्रमेण २ इति मित्या नाम आह्रियताम् च लेखकेभ्यः नाम आह्रियताम् च इत्यनयोः सङ्गमः आह्रियताम् ।", expect: Rejects("cannot be ordered or limited on its own") },
     Case { name: "frame_reversed_rejected", ssql: "विक्रयणेभ्यः सकलमूल्यम् च सकलमूल्यस्य योगः यत्र विक्रयणदिनाङ्कस्य अनुसारम् आरोहक्रमेण पङ्क्तयः २ अनुवर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम् चलयोगः इति आख्या च आह्रियेताम् ।", expect: Rejects("starts after it ends") },
@@ -350,14 +356,33 @@ const CASES: &[Case] = &[
     // --- Nested set operations keep their grouping ---
     Case { name: "setop_nested_left", ssql: "यत् ग्राहकेभ्यः नाम आह्रियताम् च लेखकेभ्यः नाम आह्रियताम् च इत्यनयोः सङ्गमः इति च प्रकाशकेभ्यः नाम आह्रियताम् च इत्यनयोः प्रतिच्छेदः आह्रियताम् ।", expect: Compiles("SELECT * FROM (SELECT t1.name FROM customers t1 UNION SELECT t2.name FROM authors t2) AS t3 INTERSECT SELECT t4.name FROM publishers t4") },
     // --- INSERT (locative target) ---
-    Case { name: "insert_one_column_singular", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" निवेश्यताम् ।", expect: Compiles("INSERT INTO books (title) VALUES ('नवग्रन्थः')") },
+    Case { name: "insert_one_column_singular", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति निवेश्यताम् ।", expect: Compiles("INSERT INTO books (title) VALUES ('नवग्रन्थः')") },
     // A particle joins items, so a single item takes none (keywords.md).
-    Case { name: "insert_one_column_rejects_lone_cha", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" च निवेश्यताम् ।", expect: Rejects("a single item takes no च") },
+    Case { name: "insert_one_column_rejects_lone_cha", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च निवेश्यताम् ।", expect: Rejects("a single item takes no च") },
     Case { name: "select_one_column_rejects_lone_cha", ssql: "पुस्तकेभ्यः शीर्षकम् च आह्रियताम् ।", expect: Rejects("a single item takes no च") },
     Case { name: "filter_one_condition_rejects_lone_va", ssql: "पुस्तकेभ्यः मूल्यम् २० इत्यस्मात् अधिकम् अस्ति वा इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("a single item takes no वा") },
-    Case { name: "insert_two_columns_dual", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" च मूल्यम् ३० च निवेश्येताम् ।", expect: Compiles("INSERT INTO books (title, price) VALUES ('नवग्रन्थः', 30)") },
-    Case { name: "insert_three_columns_plural", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" च मूल्यम् ३० च अङ्कः \"९७८\" च निवेश्यन्ताम् ।", expect: Compiles("INSERT INTO books (title, price, isbn) VALUES") },
-    Case { name: "insert_three_columns_rejects_singular", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" च मूल्यम् ३० च अङ्कः \"९७८\" च निवेश्यताम् ।", expect: Rejects("inserts 3 columns, which needs 'निवेश्यन्ताम्'") },
+    Case { name: "insert_two_columns_dual", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् ३० इति च निवेश्येताम् ।", expect: Compiles("INSERT INTO books (title, price) VALUES ('नवग्रन्थः', 30)") },
+    Case { name: "insert_three_columns_plural", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् ३० इति च अङ्कः \"९७८\" इति च निवेश्यन्ताम् ।", expect: Compiles("INSERT INTO books (title, price, isbn) VALUES") },
+    Case { name: "insert_three_columns_rejects_singular", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् ३० इति च अङ्कः \"९७८\" इति च निवेश्यताम् ।", expect: Rejects("inserts 3 columns, which needs 'निवेश्यन्ताम्'") },
+    // An INSERT pair is UPDATE's: the column, its value, `इति`. The bare pair
+    // (once the INSERT form), a locative column and a column after its value
+    // are each rejected with that form (owner ruling 2026-12-07).
+    Case { name: "insert_null_value", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च भाषा रिक्ता इति च निवेश्येताम् ।", expect: Compiles("INSERT INTO books (title, language) VALUES ('नवग्रन्थः', NULL)") },
+    Case { name: "insert_negative_value", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् -५ इति च निवेश्येताम् ।", expect: Compiles("VALUES ('नवग्रन्थः', -5)") },
+    Case { name: "insert_bare_pairs_rejected", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" च मूल्यम् ३० च निवेश्येताम् ।", expect: Rejects("an inserted value is given as UPDATE gives a changed one") },
+    Case { name: "insert_bare_pair_rejected", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" निवेश्यताम् ।", expect: Rejects("an inserted value is given as UPDATE gives a changed one") },
+    Case { name: "insert_locative_column_rejected", ssql: "पुस्तकेषु शीर्षके \"नवग्रन्थः\" इति च मूल्ये ३० इति च निवेश्येताम् ।", expect: Rejects("an inserted value is given as UPDATE gives a changed one") },
+    Case { name: "insert_locative_column_bare_rejected", ssql: "पुस्तकेषु शीर्षके \"नवग्रन्थः\" च मूल्ये ३० च निवेश्येताम् ।", expect: Rejects("an inserted value is given as UPDATE gives a changed one") },
+    Case { name: "insert_value_before_column_rejected", ssql: "पुस्तकेषु \"नवग्रन्थः\" इति शीर्षकम् च ३० इति मूल्यम् च निवेश्येताम् ।", expect: Rejects("an inserted value is given as UPDATE gives a changed one") },
+    Case { name: "insert_value_before_locative_rejected", ssql: "पुस्तकेषु \"नवग्रन्थः\" शीर्षके च ३० मूल्ये च निवेश्येताम् ।", expect: Rejects("an inserted value is given as UPDATE gives a changed one") },
+    Case { name: "update_one_column_rejects_lone_cha", ssql: "पुस्तकेषु सर्वत्र मूल्यम् ६० इति च परिवर्त्यताम् ।", expect: Rejects("a single item takes no च") },
+    Case { name: "update_last_pair_needs_cha", ssql: "पुस्तकेषु सर्वत्र मूल्यम् ६० इति च भाषा \"पालि\" इति परिवर्त्येताम् ।", expect: Rejects("each with its own च, the last one too") },
+    Case { name: "insert_last_pair_needs_cha", ssql: "पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् ३० इति निवेश्येताम् ।", expect: Rejects("each with its own च, the last one too") },
+    Case { name: "insert_sum_value_counts_one_column", ssql: "पुस्तकेषु शीर्षकम् \"क\" इति च मूल्यम् ३ च ४ च इत्यनयोः योगः इति च निवेश्येताम् ।", expect: Compiles("INSERT INTO books (title, price) VALUES ('क', 3 + 4)") },
+    Case { name: "update_sum_of_constants", ssql: "पुस्तकेषु सर्वत्र मूल्यम् ३ च ४ च इत्यनयोः योगः इति परिवर्त्यताम् ।", expect: Compiles("UPDATE books SET price = 3 + 4;") },
+    Case { name: "insert_subquery_value", ssql: "पुस्तकेषु मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य योगः आह्रियताम् इति इति निवेश्यताम् ।", expect: Compiles("INSERT INTO books (price) VALUES ((SELECT") },
+    Case { name: "insert_column_value_rejected", ssql: "पुस्तकेषु शीर्षकम् अङ्कः इति निवेश्यताम् ।", expect: Rejects("`अङ्कः` names a column, which has no value in a row that is being inserted") },
+    Case { name: "insert_column_in_value_rejected", ssql: "पुस्तकेषु मूल्यम् मूल्यम् च २ च इत्यनयोः योगः इति निवेश्यताम् ।", expect: Rejects("`मूल्यम्` names a column") },
     Case { name: "update_two_columns_dual", ssql: "पुस्तकेषु सङ्ख्या १ इत्यनया समा अस्ति इति नियमेन मूल्यम् ६० इति च भाषा \"पालि\" इति च परिवर्त्येताम् ।", expect: Compiles("UPDATE books SET price = 60, language = 'पालि' WHERE id = 1;") },
     // --- One verb per statement kind: former synonyms are rejected with the canonical form ---
     Case { name: "active_ahara_is_not_a_verb", ssql: "पुस्तकेभ्यः शीर्षकम् आहर ।", expect: Rejects("Use `आह्रियताम्`") },
@@ -458,7 +483,26 @@ const CASES: &[Case] = &[
     Case { name: "builtin_bare_stem_rejected", ssql: "पुस्तकेभ्यः मूल्यस्य वर्गमूल आह्रियताम् ।", expect: Rejects("write `वर्गमूलम्`") },
     Case { name: "builtin_declined_name", ssql: "पुस्तकेभ्यः मूल्यस्य वर्गमूलम् आह्रियताम् ।", expect: Compiles("sqrt(t1.price)") },
     Case { name: "gender_word_bare_stem_rejected", ssql: "परीक्षाः इति पटलम् \"exams\" इति आख्या परीक्षा इति स्त्रीलिङ्ग बहुवचनम् रच्यताम् यत्र सङ्ख्या इति पूर्णाङ्कः \"id\" इति आख्या सङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् इति पटलम् ।", expect: Rejects("Use `स्त्रीलिङ्गम्`") },
-    Case { name: "external_parameter_agrees", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t1.price =") },
+    Case { name: "external_parameter_bare_stem_rejected", ssql: "लक्ष्यम् इति बाह्य सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("Use `बाह्या सञ्ज्ञा`") },
+    Case { name: "external_parameter_compound_rejected", ssql: "लक्ष्यम् इति बाह्यसञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("Use `बाह्या सञ्ज्ञा`") },
+    Case { name: "external_parameter_compound_anusvara_rejected", ssql: "लक्ष्यम् इति बाह्यसंज्ञा । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("Use `बाह्या सञ्ज्ञा`") }, // lexicon-allow
+    // External values are numbered per statement in declaration order, one
+    // number per value however often it is used (owner decision 2026-12-07).
+    Case { name: "external_values_in_declaration_order", ssql: "नवमूल्यम् इति बाह्या सञ्ज्ञा । लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेषु अङ्कः लक्ष्यम् इत्यनेन समः अस्ति इति नियमेन मूल्यम् नवमूल्यम् इति परिवर्त्यताम् ।", expect: Compiles("UPDATE books SET price = ?1 WHERE isbn = ?2;") },
+    Case { name: "external_value_reused_keeps_number", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति वा प्रकाशनवर्षम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति वा इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE (t1.price > ?1 OR t1.publication_year > ?1)") },
+    Case { name: "external_values_numbered_per_statement", ssql: "क इति बाह्या सञ्ज्ञा । ख इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् ख इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् । पुस्तकेभ्यः मूल्यम् क इत्यस्मात् अधिकम् अस्ति इति नियमेन अङ्कः आह्रियताम् ।", expect: Compiles("WHERE t1.price > ?1; SELECT t2.isbn FROM books t2 WHERE t2.price > ?1;") },
+    Case { name: "external_value_unused_rejected", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । अपरम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("`अपरम्` is declared as an external value (`बाह्या सञ्ज्ञा`) but not used") },
+    Case { name: "external_value_named_like_column_rejected", ssql: "अङ्कः इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः अङ्कः अङ्कः इत्यनेन समः अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("has the name of the column `isbn`") },
+    Case { name: "raw_question_mark_rejected", ssql: "पुस्तकेभ्यः मूल्यम् ? इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("`?` at") },
+    Case { name: "external_value_as_insert_value", ssql: "नवशीर्षकम् इति बाह्या सञ्ज्ञा । पुस्तकेषु शीर्षकम् नवशीर्षकम् इति निवेश्यताम् ।", expect: Compiles("INSERT INTO books (title) VALUES (?1);") },
+    Case { name: "external_value_as_function_operand", ssql: "अङ्कसङ्ख्या इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यस्य अङ्कसङ्ख्या इत्यनेन सन्निकटनम् आह्रियताम् ।", expect: Compiles("round(t1.price, ?1)") },
+    Case { name: "column_as_function_operand", ssql: "पुस्तकेभ्यः मूल्यस्य प्रकाशनवर्षम् इत्यनेन सन्निकटनम् आह्रियताम् ।", expect: Compiles("round(t1.price, t1.publication_year)") },
+    // One external value has one type, which PostgreSQL takes from what the
+    // value meets; with none, or two kinds, it cannot prepare the statement.
+    Case { name: "external_value_two_types_rejected", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः शीर्षकम् लक्ष्यम् इत्यनेन समम् अस्ति वा मूल्यम् लक्ष्यम् इत्यनेन समम् अस्ति वा इति नियमेन अङ्कः आह्रियताम् ।", expect: Rejects("stands for text in one place and for a number in another") },
+    Case { name: "external_value_without_type_rejected", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः लक्ष्यम् रिक्तम् अस्ति इति नियमेन अङ्कः आह्रियताम् ।", expect: Rejects("meets no column or value to take its type from") },
+    Case { name: "external_value_optional_filter", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः लक्ष्यम् रिक्तम् अस्ति वा मूल्यम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति वा इति नियमेन अङ्कः आह्रियताम् ।", expect: Compiles("WHERE (?1 IS NULL OR t1.price > ?1)") },
+    Case { name: "external_parameter_agrees",ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t1.price =") },
     // K2b: a CTE is read in the ablative of the number it is declared in.
     Case { name: "cte_source_agrees_with_declared_number", ssql: "सुलभाः इति आख्या सुलभ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । सुलभात् शीर्षकम् आह्रियताम् ।", expect: Rejects("is declared plural, so it is read in the ablative plural") },
     Case { name: "cte_collective_singular_source", ssql: "पुस्तकसारः इति आख्या पुस्तकसार इति पुंलिङ्गम् एकवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । पुस्तकसारात् शीर्षकम् आह्रियताम् ।", expect: Compiles("FROM") },
@@ -562,6 +606,39 @@ fn groups_parse_in_reasonable_time() {
         let compiled = compile_ssql_with_schema_source(&query, SCHEMA, SQLDialect::SQLite);
         assert!(compiled.is_ok(), "{}: {:?}", query, compiled.err());
         assert!(started.elapsed().as_secs() < 15, "{} took {:?}", query, started.elapsed());
+    }
+}
+
+/// A list of values took twice as long with every item: a 20-column INSERT
+/// took 50 s, because a comparison was tried twice at each operand and the two
+/// attempts nested. Each of these is rejected, after parsing the whole list.
+#[test]
+fn lists_parse_in_linear_time() {
+    let insert = format!("पुस्तकेषु {}निवेश्यन्ताम् ।", "शीर्षकम् \"क\" इति च ".repeat(30));
+    let bare_insert = format!("पुस्तकेषु {}निवेश्यन्ताम् ।", "शीर्षकम् \"क\" च ".repeat(30));
+    let delete = format!("पुस्तकेभ्यः {}इति नियमेन निष्कास्यताम् ।", "शीर्षकम् \"क\" च ".repeat(30));
+    for (query, expected) in [
+        (insert, "is inserted twice"),
+        (bare_insert, "an inserted value is given as UPDATE gives a changed one"),
+        (delete, ""),
+    ] {
+        let started = std::time::Instant::now();
+        let error = compile_ssql_with_schema_source(&query, SCHEMA, SQLDialect::SQLite).expect_err(&query);
+        assert!(format!("{:#}", error).contains(expected), "{}: {:#}", query, error);
+        assert!(started.elapsed().as_secs() < 5, "{} took {:?}", query, started.elapsed());
+    }
+}
+
+/// A parameterized statement says what to bind, in order, by name and type.
+#[test]
+fn bind_order_is_written_above_the_statement() {
+    let query = "नवमूल्यम् इति बाह्या सञ्ज्ञा । लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेषु अङ्कः लक्ष्यम् इत्यनेन समः अस्ति इति नियमेन मूल्यम् नवमूल्यम् इति परिवर्त्यताम् ।";
+    for (dialect, expected) in [
+        (SQLDialect::SQLite, "-- Bind: ?1 = नवमूल्यम् (numeric), ?2 = लक्ष्यम् (text)\nUPDATE books SET price = ?1 WHERE isbn = ?2;"),
+        (SQLDialect::PostgreSQL, "-- Bind: $1 = नवमूल्यम् (numeric), $2 = लक्ष्यम् (text)\nUPDATE books SET price = $1 WHERE isbn = $2;"),
+    ] {
+        let sql = compile_ssql_with_schema_source(query, SCHEMA, dialect).expect(query);
+        assert!(sql.contains(expected), "{}", sql);
     }
 }
 

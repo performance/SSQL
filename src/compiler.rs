@@ -9,6 +9,7 @@
 //! 6. Semantic analysis with type checking
 //! 7. CodeGen via dialect adaptor
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::fs;
 use anyhow::{Context, Result, bail};
@@ -278,6 +279,33 @@ impl Default for CompilerConfig {
     }
 }
 
+/// The type an external value is bound as, from what its uses in one
+/// statement meet. A value that meets columns of different kinds (text and
+/// number, say) has no one type, and one that meets nothing has none at all:
+/// PostgreSQL cannot prepare either, so both are errors on every dialect.
+fn external_value_type(name: &str, contexts: &[crate::ast_codegen::ParamContext]) -> Result<Option<String>> {
+    use crate::ast_codegen::ParamContext;
+    if contexts.is_empty() {
+        bail!(
+            "the external value `{}` meets no column or value to take its type from: compare it with a column, give it to one, or make it a function's operand",
+            name
+        );
+    }
+    let typed: Vec<(&'static str, &String)> = contexts.iter().filter_map(|c| match c {
+        ParamContext::Typed { category, sql_type } => Some((*category, sql_type)),
+        ParamContext::Untyped => None,
+    }).collect();
+    if let Some((first_kind, _)) = typed.first() {
+        if let Some((kind, _)) = typed.iter().find(|(k, _)| k != first_kind) {
+            bail!(
+                "the external value `{}` stands for {} in one place and for {} in another; one external value has one type, so declare one for each",
+                name, first_kind, kind
+            );
+        }
+    }
+    Ok(typed.first().map(|(_, sql_type)| (*sql_type).clone()))
+}
+
 /// The SSQL compiler
 pub struct Compiler {
     pub schema: Schema,
@@ -287,6 +315,18 @@ pub struct Compiler {
     /// The dumps the `dump_*` flags asked for, in order, for the caller to
     /// show; the library itself prints nothing.
     pub dumps: Vec<String>,
+    /// For each SQL statement of the last compilation, in order, the
+    /// external values it binds, in binding order (`?1`/`$1` first). Empty
+    /// for a statement that binds none.
+    pub statement_parameters: Vec<Vec<StatementParameter>>,
+}
+
+/// An external value a compiled SQL statement binds: its declared name and,
+/// when a column gives it one, that column's SQL type.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatementParameter {
+    pub name: String,
+    pub sql_type: Option<String>,
 }
 
 impl Compiler {
@@ -303,6 +343,7 @@ impl Compiler {
             config,
             alias_counter: 0,
             dumps: Vec::new(),
+            statement_parameters: Vec::new(),
         })
     }
     
@@ -635,17 +676,16 @@ impl Compiler {
         let param_names: Vec<String> = parameters.iter().map(|p| p.name.text.clone()).collect();
 
         // Step 4: Generate SQL using codegen
-        let mut codegen = AstCodeGen::new(self.adaptor.as_ref(), &self.schema, param_names);
+        let mut codegen = AstCodeGen::new(self.adaptor.as_ref(), &self.schema, param_names.clone());
         
-        let mut sql_parts = Vec::new();
+        let mut sql_parts: Vec<String> = Vec::new();
+        // What each statement's external values meet, one entry per SQL part.
+        let mut part_contexts: Vec<HashMap<usize, Vec<crate::ast_codegen::ParamContext>>> = Vec::new();
         let mut ctes: Vec<String> = Vec::new();
         let mut has_recursive_cte = false;
         for stmt in statements {
-                // Placeholders are numbered per SQL statement; a CTE and the
-                // query it belongs to are one statement.
-                if ctes.is_empty() {
-                    codegen.param_count = 0;
-                }
+                let parts_before = sql_parts.len();
+                let result = (|| -> Result<()> {
                 match stmt {
                     crate::ast::Statement::VarDecl { name, value, is_recursive, cycle_col } => {
                         // Set codegen recursive context
@@ -739,8 +779,48 @@ impl Compiler {
                         bail!("Unsupported statement type for code generation: {:?}", stmt);
                     }
                 }
+                Ok(())
+                })();
+                result?;
+                if sql_parts.len() > parts_before {
+                    part_contexts.push(std::mem::take(&mut codegen.param_contexts));
+                }
         }
         
+        // Placeholders are numbered per SQL statement (a CTE and the query it
+        // belongs to are one), in declaration order: an application binds the
+        // values a statement names, in the order they were declared.
+        self.statement_parameters.clear();
+        let mut numbered = Vec::new();
+        for (part, contexts) in sql_parts.into_iter().zip(part_contexts) {
+            let (sql, indices) = codegen.number_placeholders(&part);
+            let mut bound = Vec::new();
+            for index in indices {
+                bound.push(StatementParameter {
+                    name: param_names[index].clone(),
+                    sql_type: external_value_type(&param_names[index], contexts.get(&index).map(Vec::as_slice).unwrap_or(&[]))?,
+                });
+            }
+            // The binding order, for whoever runs the statement: `?1`/`$1`
+            // first, each by its declared name and the type its column gives.
+            let sql = if bound.is_empty() {
+                sql
+            } else {
+                let sigil = if self.adaptor.name() == "postgres" { '$' } else { '?' };
+                let list = bound.iter().enumerate().map(|(i, p)| match &p.sql_type {
+                    Some(t) => format!("{}{} = {} ({})", sigil, i + 1, p.name, t),
+                    None => format!("{}{} = {}", sigil, i + 1, p.name),
+                }).collect::<Vec<_>>().join(", ");
+                format!("-- Bind: {}\n{}", list, sql)
+            };
+            self.statement_parameters.push(bound);
+            numbered.push(sql);
+        }
+        let sql_parts = numbered;
+        if let Some(unused) = param_names.iter().enumerate().find(|(i, _)| !codegen.used_params.contains(i)) {
+            bail!("`{}` is declared as an external value (`बाह्या सञ्ज्ञा`) but not used: remove the declaration, or use the value", unused.1);
+        }
+
         let sql = sql_parts.join("\n");
         
         // Add header comments

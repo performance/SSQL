@@ -85,6 +85,62 @@ fn gerund_cases(tokens: &[Token]) -> Option<Diagnosis> {
     None
 }
 
+/// An INSERT whose values are not `<column> <value> इति` pairs: the bare pair
+/// `शीर्षकम् "X" च` (once the INSERT form; a bare value next to a column reads
+/// as "the title that is X", not as what is inserted), or the column in the
+/// locative or after the value. INSERT … SELECT and subquery values (any
+/// `यत्`) are left to the grammar's own errors.
+fn insert_pairs(tokens: &[Token]) -> Option<Diagnosis> {
+    const MESSAGE: &str = "an inserted value is given as UPDATE gives a changed one: the column in the nominative, its value, then `इति`, with each pair's own `च` when there are several: `पुस्तकेषु शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् ३० इति च निवेश्येताम्`";
+    let mut start = 0;
+    for (i, t) in tokens.iter().enumerate() {
+        if !matches!(t, Token::Purnadanda) && i + 1 != tokens.len() {
+            continue;
+        }
+        let statement = &tokens[start..=i];
+        start = i + 1;
+        let Some(verb) = statement.iter().position(|t| matches!(t, Token::InsertVerb(_))) else { continue };
+        if !matches!(statement.first(), Some(Token::Saptami { .. })) || statement[..verb].iter().any(|t| matches!(t, Token::Yat)) {
+            continue;
+        }
+        let body = &statement[1..verb];
+        let at = |offset: usize| start - statement.len() + 1 + offset;
+        if !body.is_empty() && !body.iter().any(|t| matches!(t, Token::Iti)) {
+            return Some((MESSAGE, at(0)));
+        }
+        let mut item_start = 0;
+        for (j, t) in body.iter().enumerate() {
+            if matches!(t, Token::Cha) || j + 1 == body.len() {
+                let item = &body[item_start..=j];
+                let column_after_value = matches!(item, [Token::StringLit(_) | Token::Number(_), Token::Iti, ..]);
+                if matches!(item.first(), Some(Token::Saptami { .. })) || column_after_value {
+                    return Some((MESSAGE, at(item_start)));
+                }
+                item_start = j + 1;
+            }
+        }
+    }
+    None
+}
+
+/// A second group around a subquery, `यत् यत् … आह्रियताम् इति इति`. As an
+/// INSERT value it is reported while parsing; in an INSERT … SELECT the
+/// value's own `इति` is then missing, so the parse fails before that.
+fn doubled_subquery_group(tokens: &[Token]) -> Option<Diagnosis> {
+    (0..tokens.len().saturating_sub(1)).find(|&i| {
+        matches!((&tokens[i], &tokens[i + 1]), (Token::Yat, Token::Yat))
+            && tokens[i + 2..].iter().position(|t| matches!(t, Token::FetchVerb(_)))
+                .is_some_and(|v| matches!(tokens[i + 2 + v + 1..], [Token::Iti, Token::Iti, ..]))
+    }).map(|i| ("this subquery already has its `यत् … इति`; a second group around it is redundant, so remove the outer `यत्` and `इति`", i))
+}
+
+/// An OFFSET without its `इति`, `२ अपसारेण`, the form before LIMIT and
+/// OFFSET took external values.
+fn offset_without_iti(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| matches!(w[1], Token::Apasarena) && !matches!(w[0], Token::Iti))
+        .map(|i| ("an OFFSET is given as a LIMIT is, with `इति`: `५ इति मित्या २ इति अपसारेण`", i + 1))
+}
+
 /// The message for a statement whose parse failed, if one of these applies.
 pub(crate) fn diagnose(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty() {
@@ -95,5 +151,8 @@ pub(crate) fn diagnose(tokens: &[Token]) -> Option<String> {
         .or_else(|| in_case(tokens))
         .or_else(|| misplaced_distinct(tokens))
         .or_else(|| gerund_cases(tokens))
+        .or_else(|| doubled_subquery_group(tokens))
+        .or_else(|| insert_pairs(tokens))
+        .or_else(|| offset_without_iti(tokens))
         .map(|(message, at)| format!("{} at {}..{}", message, at, at + 1))
 }

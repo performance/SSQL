@@ -44,6 +44,35 @@ const RETIRED_FUNCTION_NAMES: &[(&str, &str)] = &[
     ("आद्यवर्णदीर्घरूपम्", "आद्यमहावर्णरूपम्"),
 ];
 
+/// The marker an external value is written as until its statement is
+/// finished: private-use characters, which no SQL text holds.
+const PARAM_OPEN: char = '\u{E000}';
+const PARAM_CLOSE: char = '\u{E001}';
+
+/// What one use of an external value says about its type: the column (or
+/// other typed expression) beside it, or a value of no declared type (a
+/// literal, an expression, a function's operand), which still lets the
+/// database infer one.
+#[derive(Clone, Debug)]
+pub enum ParamContext {
+    Typed { category: &'static str, sql_type: String },
+    Untyped,
+}
+
+/// The kind of value a declared SQL type holds, as far as binding goes.
+fn type_category(sql_type: &str) -> &'static str {
+    let t = sql_type.to_ascii_lowercase();
+    if t.contains("char") || t.contains("text") || t.contains("clob") {
+        "text"
+    } else if t.contains("date") || t.contains("time") {
+        "a date or time"
+    } else if t.contains("bool") {
+        "a truth value"
+    } else {
+        "a number"
+    }
+}
+
 pub struct AstCodeGen<'a> {
     adaptor: &'a dyn SqlDialectAdaptor,
     schema: &'a Schema,
@@ -74,9 +103,15 @@ pub struct AstCodeGen<'a> {
     /// The tables of the queries enclosing the current one, which a
     /// correlated subquery may read (`active_query_tables` of each).
     outer_query_tables: Vec<String>,
-    /// Bind parameters numbered so far in the current SQL statement:
-    /// PostgreSQL's placeholders are `$1..$n`, SQLite's `?`.
-    pub param_count: usize,
+    /// The declared external values (their index in `parameters`) used so
+    /// far in this compilation, for the unused-declaration check.
+    pub used_params: std::collections::BTreeSet<usize>,
+    /// For the SQL statement being generated, what each external value's uses
+    /// say about its type (by declaration index); taken per statement.
+    pub param_contexts: HashMap<usize, Vec<ParamContext>>,
+    /// Set while an INSERT's values are generated (not inside a subquery of
+    /// one): a column there has no row to be read from.
+    in_insert_value: bool,
 }
 
 impl<'a> AstCodeGen<'a> {
@@ -94,12 +129,72 @@ impl<'a> AstCodeGen<'a> {
             cte_name: String::new(),
             active_query_tables: Vec::new(),
             outer_query_tables: Vec::new(),
-            param_count: 0,
+            used_params: std::collections::BTreeSet::new(),
+            param_contexts: HashMap::new(),
+            in_insert_value: false,
         }
     }
 
     pub fn dialect_name(&self) -> &str {
         self.adaptor.name()
+    }
+
+    /// Number the placeholders of one finished SQL statement. While it is
+    /// generated, an external value is written as a marker holding its
+    /// declaration index; here the values the statement uses are numbered
+    /// 1..n in declaration order, and every use of one value takes its one
+    /// number: `?1`.. in SQLite, `$1`.. in PostgreSQL. Returns the statement
+    /// and the names in binding order (what an application binds, by
+    /// position, for that statement).
+    pub fn number_placeholders(&self, sql: &str) -> (String, Vec<usize>) {
+        let mut used = std::collections::BTreeSet::new();
+        let mut rest = sql;
+        while let Some(open) = rest.find(PARAM_OPEN) {
+            let after = &rest[open + PARAM_OPEN.len_utf8()..];
+            let close = after.find(PARAM_CLOSE).expect("placeholder marker is closed");
+            used.insert(after[..close].parse::<usize>().expect("placeholder marker holds an index"));
+            rest = &after[close + PARAM_CLOSE.len_utf8()..];
+        }
+        if used.is_empty() {
+            return (sql.to_string(), Vec::new());
+        }
+        let sigil = if self.dialect_name() == "postgres" { '$' } else { '?' };
+        let mut out = sql.to_string();
+        for (number, index) in used.iter().enumerate() {
+            out = out.replace(&format!("{}{}{}", PARAM_OPEN, index, PARAM_CLOSE), &format!("{}{}", sigil, number + 1));
+        }
+        (out, used.into_iter().collect())
+    }
+
+    /// The declaration index of an external value, if `expr` is one.
+    fn param_index(&self, expr: &Expression) -> Option<usize> {
+        match expr {
+            Expression::Identifier(ident) => self.parameters.iter().position(|p| p == &ident.text || p == &ident.pratipadika),
+            _ => None,
+        }
+    }
+
+    /// Record, for each external value among `operands` (which meet in one
+    /// comparison, assignment, list or arithmetic), what the others say about
+    /// its type.
+    fn note_operands(&mut self, operands: &[&Expression], table_context: Option<&str>) {
+        for (i, operand) in operands.iter().enumerate() {
+            let Some(index) = self.param_index(operand) else { continue };
+            let mut contexts = Vec::new();
+            for (j, other) in operands.iter().enumerate() {
+                if i == j || self.param_index(other).is_some() || matches!(other, Expression::Literal(crate::ast::Literal::Null)) {
+                    continue;
+                }
+                contexts.push(match self.resolve_expr_sql_type(other, table_context) {
+                    Some(sql_type) => ParamContext::Typed {
+                        category: type_category(&sql_type),
+                        sql_type,
+                    },
+                    None => ParamContext::Untyped,
+                });
+            }
+            self.param_contexts.entry(index).or_default().extend(contexts);
+        }
     }
     
     /// Generate a unique table alias
@@ -517,6 +612,15 @@ impl<'a> AstCodeGen<'a> {
 
         // LIMIT
         if let Some(ref limit) = stmt.limit {
+            // An external value counted as rows is a whole number.
+            for count in std::iter::once(&limit.count).chain(limit.offset.iter()) {
+                if let Some(index) = self.param_index(count) {
+                    self.param_contexts.entry(index).or_default().push(ParamContext::Typed {
+                        category: "a number",
+                        sql_type: "integer".to_string(),
+                    });
+                }
+            }
             let limit_sql = self.generate_expression(&limit.count, None, None)?;
             let mut limit_part = format!("LIMIT {}", limit_sql);
             
@@ -850,6 +954,25 @@ impl<'a> AstCodeGen<'a> {
 
     /// Generate SQL expression from AST Expression
     pub fn generate_expression(&mut self, expr: &Expression, table_alias: Option<&str>, table_context: Option<&str>) -> Result<String> {
+        if self.in_insert_value {
+            let column = match expr {
+                Expression::FieldAccess { field, .. } => Some(&field.text),
+                Expression::Identifier(ident)
+                    if !(self.parameters.contains(&ident.text) || self.parameters.contains(&ident.pratipadika))
+                        && (self.schema.resolve_column(&ident.text, None).is_some()
+                            || self.schema.resolve_column(&ident.pratipadika, None).is_some()) => Some(&ident.text),
+                _ => None,
+            };
+            if let Some(column) = column {
+                bail!("`{}` names a column, which has no value in a row that is being inserted: an inserted value is a constant, an external parameter (`बाह्या सञ्ज्ञा`), a subquery or an expression of these", column);
+            }
+            if matches!(expr, Expression::Subquery(_) | Expression::SetOp(_) | Expression::Exists { .. }) {
+                self.in_insert_value = false;
+                let sql = self.generate_expression(expr, table_alias, table_context);
+                self.in_insert_value = true;
+                return sql;
+            }
+        }
         match expr {
             Expression::FieldAccess { object, field } => {
                 // A field name can legitimately collide with a known builtin
@@ -923,13 +1046,11 @@ impl<'a> AstCodeGen<'a> {
             }
 
             Expression::Identifier(ident) => {
-                // 1. Check if it's an external parameter (BAHYA) or raw placeholder
-                if ident.text == "?" || self.parameters.contains(&ident.text) || self.parameters.contains(&ident.pratipadika) {
-                    if self.dialect_name() == "postgres" {
-                        self.param_count += 1;
-                        return Ok(format!("${}", self.param_count));
-                    }
-                    return Ok("?".to_string());
+                // 1. A declared external value (`बाह्या सञ्ज्ञा`): a marker,
+                // numbered once the statement is finished (number_placeholders).
+                if let Some(index) = self.parameters.iter().position(|p| p == &ident.text || p == &ident.pratipadika) {
+                    self.used_params.insert(index);
+                    return Ok(format!("{}{}{}", PARAM_OPEN, index, PARAM_CLOSE));
                 }
 
                 if ident.symbol_type == crate::types::SymbolType::Variable || ident.symbol_type == crate::types::SymbolType::Table {
@@ -975,6 +1096,9 @@ impl<'a> AstCodeGen<'a> {
             },
             
             Expression::BinaryOp { left, op, right } => {
+                if *op != BinaryOperator::In && *op != BinaryOperator::NotIn {
+                    self.note_operands(&[left, right], table_context);
+                }
                 let left_sql = self.generate_expression(left, table_alias, table_context)?;
                 
                 if *op == BinaryOperator::In || *op == BinaryOperator::NotIn {
@@ -992,6 +1116,9 @@ impl<'a> AstCodeGen<'a> {
                     
                     let mut items: Vec<&Expression> = Vec::new();
                     collect_in_values(right, &mut items);
+                    let mut operands: Vec<&Expression> = vec![left];
+                    operands.extend(items.iter().copied());
+                    self.note_operands(&operands, table_context);
                     
                     let mut val_sqls = Vec::new();
                     for item in &items {
@@ -1041,6 +1168,12 @@ impl<'a> AstCodeGen<'a> {
             
             Expression::FunctionCall { name, args, window, .. } => {
                 self.check_available(name)?;
+                // A function's signature gives its operands their types.
+                for arg in args {
+                    if let Some(index) = self.param_index(arg) {
+                        self.param_contexts.entry(index).or_default().push(ParamContext::Untyped);
+                    }
+                }
                 let trans_name = self.translate_function_name(name);
                 // A Sanskrit word that is neither an SSQL function nor a pure
                 // UDF must not reach SQL as a call (e.g. `माध्यम्(t1.price)`),
@@ -1292,6 +1425,7 @@ impl<'a> AstCodeGen<'a> {
             Expression::SanskritComparison { .. } => anyhow::bail!("internal error: a comparison reached code generation unlowered"),
             Expression::NamedArg { value, .. } => self.generate_expression(value, table_alias, table_context),
             Expression::Between { expr, low, high, negated } => {
+                self.note_operands(&[expr, low, high], table_context);
                 let expr_sql = self.generate_expression(expr, table_alias, table_context)?;
                 let low_sql = self.generate_expression(low, table_alias, table_context)?;
                 let high_sql = self.generate_expression(high, table_alias, table_context)?;
@@ -1408,6 +1542,7 @@ impl<'a> AstCodeGen<'a> {
                                 if let (Expression::Identifier(column), Expression::Literal(crate::ast::Literal::Null)) = (&**left, &**right) {
                                     gen.check_may_be_empty(column, &table_stem)?;
                                 }
+                                gen.note_operands(&[left, right], Some(&table_stem));
                                 Ok(format!(
                                     "{} = {}",
                                     gen.generate_expression(left, None, Some(&table_stem))?,
@@ -1470,7 +1605,12 @@ impl<'a> AstCodeGen<'a> {
                         self.check_may_be_empty(col_ident, &table_stem)?;
                     }
                     let col_name = self.resolve_column(col_ident, Some(&table_stem))?;
-                    let val_sql = self.generate_expression(val_expr, None, None)?;
+                    let column = Expression::Identifier(col_ident.clone());
+                    self.note_operands(&[&column, val_expr], Some(&table_stem));
+                    self.in_insert_value = true;
+                    let val_sql = self.generate_expression(val_expr, None, None);
+                    self.in_insert_value = false;
+                    let val_sql = val_sql?;
                     cols.push(col_name);
                     vals.push(val_sql);
                 }

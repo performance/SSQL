@@ -144,15 +144,13 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
             continue;
         }
 
+        // A placeholder is a declared, named external value, written by its
+        // name; the SQL dialect's own marker (`?1`, `$1`) is the compiler's.
         if ch == "?" {
-            tokens.push(LexerToken {
-                token_type: TokenType::Identifier,
-                text: ch.to_string(),
-                position: current_pos,
-            });
-            i += 1;
-            current_pos += ch.len();
-            continue;
+            anyhow::bail!(
+                "`?` at byte offset {} is not SSQL: declare an external value by name (`लक्ष्यम् इति बाह्या सञ्ज्ञा ।`) and write that name where the value goes",
+                current_pos
+            );
         }
         
         // Strings: `"…"`, where `\"` is a literal quote and `\\` a literal
@@ -361,6 +359,10 @@ const REMOVED_FORMS: &[(&str, &str, &str)] = &[
     ("पूर्ववर्तित", "a bare stem is not a word in a sentence (1.4.14)", "पूर्ववर्तितः"),
     ("अनुवर्तित", "a bare stem is not a word in a sentence (1.4.14)", "अनुवर्तितः"),
     ("बाह्य", "the adjective agrees with सञ्ज्ञा, which is feminine", "बाह्या सञ्ज्ञा"),
+    // The compound is good Sanskrit (6.3.42), but a parameter is declared in
+    // one form only, the two words.
+    ("बाह्यसञ्ज्ञा", "a parameter is declared with the two words, not the compound", "बाह्या सञ्ज्ञा"),
+    ("बाह्यसंज्ञा", "a parameter is declared with the two words, not the compound", "बाह्या सञ्ज्ञा"), // lexicon-allow
     ("अनिवार्य", "a constraint adjective agrees with its column", "अनिवार्यः / अनिवार्या / अनिवार्यम्"),
     ("वैकल्पिक", "a constraint adjective agrees with its column", "वैकल्पिकः / वैकल्पिकी / वैकल्पिकम्"),
     ("प्राथमिक", "a constraint adjective agrees with its column", "प्राथमिकः / प्राथमिकी / प्राथमिकम्"),

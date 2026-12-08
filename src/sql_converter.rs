@@ -1145,7 +1145,7 @@ fn postprocess_classical_ssql(ssql: &str, offset_deva: Option<&str>) -> String {
         }
     }
     if let Some(off) = offset_deva {
-        out = out.replacen("इति मित्या", &format!("इति मित्या {} अपसारेण", off), 1);
+        out = out.replacen("इति मित्या", &format!("इति मित्या {} इति अपसारेण", off), 1);
     }
     out
 }

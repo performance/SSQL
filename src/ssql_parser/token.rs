@@ -27,7 +27,6 @@ pub enum Token {
     Sarvam,        // सर्वम् (ALL / Wildcard)
     Sadrusham(Padam), // सदृशः / सदृशी / सदृशम् (LIKE), agreeing with the column
     Vishishtasya(String),  // विशिष्टस्य / विशिष्टायाः … (DISTINCT inside aggregates)
-    Placeholder,   // ?
     Ashritya,      // आश्रित्य (IMPORT)
     Saha,          // सह (WITH for joins)
     Bahya,         // बाह्य (External)
@@ -299,7 +298,6 @@ impl std::fmt::Display for Token {
             Token::Na => write!(f, "न"),
             Token::Chet => write!(f, "चेत्"),
             Token::Sadrusham(s) => write!(f, "{}", s),
-            Token::Placeholder => write!(f, "?"),
             Token::FetchVerb(s) => write!(f, "{}", s),
             Token::Explain => write!(f, "विशदीक्रियताम्"),
             Token::Ityayoh(s) | Token::Ityesham(s) | Token::Ityasmat(s) | Token::Ityasya(s) | Token::Ityasyah(s) | Token::Ityetasam(s) => write!(f, "{}", s),
@@ -617,7 +615,6 @@ pub fn convert_vibhakti_tokens(vibhakti_tokens: Vec<crate::types::VibhaktiToken>
         if text == "(" { return Token::LParen; }
         if text == ")" { return Token::RParen; }
         if text == "।" || text == "॥" { return Token::Purnadanda; }
-        if text == "?" { return Token::Placeholder; }
         
         // Strings (start with quote)
         if text.starts_with('"') {
@@ -1067,7 +1064,6 @@ pub(crate) fn classify_identifier(text: &str) -> Token {
         "सर्वम्" => Token::Sarvam,
         "सह" => Token::Saha,
         "सदृशम्" | "सदृशः" | "सदृशी" => Token::Sadrusham(text.to_string()),
-        "?" => Token::Placeholder,
         "बाह्या" => Token::Bahya,
         
         // Verbs

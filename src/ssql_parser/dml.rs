@@ -171,7 +171,9 @@ pub(crate) fn parse_set_assignment<'a>(
         .filter(|t| matches!(t, Token::Riktah(_)))
         .to(Expression::Literal(crate::ast::Literal::Null));
      nominative_column()
-        .then(choice((empty, parse_literal(), expr_parser.boxed()))) // Value can be literal or expr
+        // The whole expression first: a literal first committed to the `३` of
+        // `३ च ४ च इत्यनयोः योगः` and then failed at its `च` (first match wins).
+        .then(choice((empty, expr_parser.boxed(), parse_literal())))
         .then_ignore(just(Token::Iti))
         .map(|(col, val)| Expression::BinaryOp {
             left: Box::new(Expression::Identifier(col)),
@@ -191,12 +193,15 @@ pub(crate) fn parse_set_clause<'a>(
         .repeated()
         .at_least(1)
         .collect::<Vec<_>>()
-        .try_map(|items, span| {
-            let several = items.len() > 1;
-            if items.iter().any(|(_, cha)| cha.is_some() != several) {
-                return Err(Rich::custom(span, "Several changed columns form a च-list, each with its own च (`मूल्यम् ६० इति च भाषा \"पालि\" इति च`); a single one takes none"));
+        // Reported without failing the parse: as a failure it was masked by
+        // another alternative's expectation at the verb.
+        .validate(|items, e, emitter| {
+            if items.len() == 1 && items[0].1.is_some() {
+                emitter.emit(Rich::custom(e.span(), super::common::lone_conjunct_error("च")));
+            } else if items.len() > 1 && items.iter().any(|(_, cha)| cha.is_none()) {
+                emitter.emit(Rich::custom(e.span(), "Several pairs form a च-list, each with its own च, the last one too: `मूल्यम् ६० इति च भाषा \"पालि\" इति च`"));
             }
-            Ok(items.into_iter().map(|(a, _)| a).collect::<Vec<_>>())
+            items.into_iter().map(|(a, _)| a).collect::<Vec<_>>()
         })
         .map(|assignments| {
             let mut iter = assignments.into_iter();
@@ -259,47 +264,28 @@ pub(crate) fn parse_update_statement<'a>(
 }
 
 /// Parse INSERT Statement
-/// (Table[Saptami] (Col Val Cha Col Val ...) InsertVerb)
+/// (Table[Saptami] (Col Val इति Cha Col Val इति Cha ...) InsertVerb)
 
 pub(crate) fn parse_insert_statement<'a>(
     expr_parser: impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone + 'a,
     dql_parser: impl Parser<'a, &'a [Token], DqlStatement, extra::Err<Rich<'a, Token>>> + Clone + 'a,
 ) -> impl Parser<'a, &'a [Token], Statement, extra::Err<Rich<'a, Token>>> + Clone + 'a {
-    // Insert assignments: (Col Val Cha Col Val ...)
-    // Parse as BinaryOp(Eq) pairs: Equal(Col, Val)
-    let col_val_pair_std = nominative_column()
-        .then(parse_literal().or(expr_parser.clone()))
-        .map(|(col, val)| Expression::BinaryOp {
-            left: Box::new(Expression::Identifier(col)),
-            op: BinaryOperator::Equal,
-            right: Box::new(val),
-        });
-
-    // INSERT gives each value as `<col> <value>` ("let title X be
-    // inserted"; expert review F3): one form, a च-list for several.
-    let col_val_pair = col_val_pair_std;
-    
-    // Parse list separated by Cha
-    let values_list = conj_list(col_val_pair);
+    // INSERT gives each value as UPDATE does, `<col> <value> इति` ("let the
+    // title be inserted as X"), a च-list with each pair's own च for several:
+    // one pair form for both statements. The bare pair `<col> <value>` read
+    // as "the title that is X" and is not a Sanskrit way to say what is
+    // inserted (owner ruling 2026-12-07, superseding expert review F3).
+    let values_list = parse_set_clause(expr_parser.clone()).map(|set| *set.assignments);
 
     let insert_values = parse_update_target()
         .then(values_list)
         .then(insert_verb())
         .then_ignore(just(Token::Purnadanda).or_not())
-        .map(|((table, exprs), verb)| {
-            let mut iter = exprs.into_iter();
-            let first = iter.next().unwrap_or(Expression::Wildcard); // Fallback
-            let folded = iter.fold(first, |acc, expr| Expression::LogicalOp {
-                left: Box::new(acc),
-                op: LogicalOperator::And,
-                right: Box::new(expr),
-            });
-            Statement::Dml(DmlStatement::Insert {
-                 table,
-                 values: Box::new(folded),
-                 verb,
-            })
-        });
+        .map(|((table, values), verb)| Statement::Dml(DmlStatement::Insert {
+             table,
+             values: Box::new(values),
+             verb,
+        }));
 
     // INSERT … SELECT: `<table> [<col> च <col> च …] यत् <query> इति <verb>`.
     // The query is an embedded statement, grouped with `यत् … इति` (expert

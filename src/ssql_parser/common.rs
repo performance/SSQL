@@ -72,13 +72,6 @@ pub(crate) fn parse_identifier_expr<'a>() -> impl Parser<'a, &'a [Token], Expres
             symbol_type: SymbolType::Column, // Raw identifier in expr -> Column
             span: Some((span.start(), span.end())),
         })),
-        Token::Placeholder => Ok(Expression::Identifier(Identifier {
-            text: "?".to_string(),
-            vibhakti_form: VibhaktiForm::new(Vibhakti::Prathama, Vachana::Eka),
-            pratipadika: "?".to_string(),
-            symbol_type: SymbolType::Variable, // ? is a parameter/variable
-            span: Some((span.start(), span.end())),
-        })),
         Token::Varsham => Ok(Expression::Identifier(Identifier {
             text: "वर्षम्".to_string(),
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana: Vachana::Eka, linga: None },

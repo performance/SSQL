@@ -100,6 +100,42 @@ fn ahead<'a>(want: fn(&Token) -> bool) -> impl Parser<'a, &'a [Token], (), extra
     })
 }
 
+thread_local! {
+    static PARSE_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static PARSE_STEP_LIMIT: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+}
+
+/// Start counting the expression atoms a parse tries, failing every one
+/// after `limit`. A parse whose time grows faster than its length then ends
+/// with an error instead of running on: the browser build has no thread or
+/// clock to stop it by, and the count is the same on every machine.
+pub(crate) fn reset_parse_budget(limit: u64) {
+    PARSE_STEPS.with(|s| s.set(0));
+    PARSE_STEP_LIMIT.with(|l| l.set(limit));
+}
+
+/// The atoms tried since `reset_parse_budget`.
+pub(crate) fn parse_steps() -> u64 {
+    PARSE_STEPS.with(|s| s.get())
+}
+
+pub(crate) fn parse_budget_exceeded() -> bool {
+    parse_steps() > PARSE_STEP_LIMIT.with(|l| l.get())
+}
+
+/// Counts one atom attempt against the budget.
+fn budget_gate<'a>() -> impl Parser<'a, &'a [Token], (), extra::Err<Rich<'a, Token>>> + Clone {
+    custom(move |inp| {
+        let start = inp.cursor();
+        let n = PARSE_STEPS.with(|s| { let n = s.get() + 1; s.set(n); n });
+        if n > PARSE_STEP_LIMIT.with(|l| l.get()) {
+            Err(Rich::custom(inp.span_since(&start), ""))
+        } else {
+            Ok(())
+        }
+    })
+}
+
 /// `ahead` for a subquery, whose verb is followed by its `इति`. A plain group
 /// has neither, and the statement's own verb is followed by `।`.
 fn subquery_ahead<'a>() -> impl Parser<'a, &'a [Token], (), extra::Err<Rich<'a, Token>>> + Clone {
@@ -824,6 +860,10 @@ where
             })),
             _ => Err(Rich::custom(span, "expected genitive")),
         })
+        // A genitive before a noun is that noun's table (`पुस्तकस्य शीर्षकम्`),
+        // unless the noun is the function's further operand, marked by its
+        // pronoun: `मूल्यस्य नवमूल्यम् इत्यनेन सन्निकटनम्` (an external value
+        // or a column, with the value's pronoun).
         .then_ignore(
             any().filter(|tok| matches!(
                 tok,
@@ -832,7 +872,12 @@ where
                     | Token::Saptami { .. }
                     | Token::Panchami { .. }
                     | Token::Dvitiya { .. }
-            )).not().rewind()
+            ))
+            .then(any().filter(|tok| !matches!(
+                tok,
+                Token::Ityasya(_) | Token::Ityasyah(_)
+            ) && !matches!(tok, Token::Tritiya { pratipadika, .. } if pratipadika == "इति")))
+            .not().rewind()
         )
     );
 
@@ -2040,7 +2085,31 @@ pub(crate) fn parse_expr_atom<'a>(
         just(Token::Sarvam).to(Expression::Wildcard),
     ));
 
-    let suffix_eligible_atom = with_optional_predicate(suffix_eligible, recurse_expr.clone());
+    // What may follow an operand: its null check or comparison (an operand's
+    // predicate), and, after the whole atom, an EXISTS or a comparison (a
+    // tail). Each is tried once at any position; see
+    // `suffix_part_with_optional_comparison` below.
+    #[derive(Clone)]
+    enum OperandPredicate {
+        Null(String, bool),
+        Comparison(Box<ComparisonContinuation>),
+    }
+    #[derive(Clone)]
+    enum Tail {
+        Exists(bool),
+        Comparison(Box<ComparisonContinuation>),
+    }
+    let operand_predicate = choice((
+        parse_null_check_continuation().map(|(rikta, negated)| OperandPredicate::Null(rikta, negated)),
+        parse_comparison_continuation(recurse_expr.clone()).map(|c| OperandPredicate::Comparison(Box::new(c))),
+    ));
+    let exists_continuation = just(Token::Na).or_not()
+        .then_ignore(just(Token::Vidyate))
+        .map(|na| Tail::Exists(na.is_some()));
+    let tail = choice((
+        exists_continuation.clone(),
+        parse_comparison_continuation(recurse_expr.clone()).map(|c| Tail::Comparison(Box::new(c))),
+    ));
 
     // Suffix modifiers with mandatory pronoun (any expression)
     // CAST (pcf.md item 4): the operand in the genitive and the type as
@@ -2181,18 +2250,43 @@ pub(crate) fn parse_expr_atom<'a>(
     let shashthi_suffix_branch_raw = distinct_prefix.clone()
         .then(shashthi_expr)
         .then(suffix_modifiers_optional)
-        .map(|((distinct_id, expr), suffix)| (distinct_id, expr, Some(suffix)));
+        .then(tail.clone().or_not())
+        .map(|(((distinct_id, expr), suffix), tail)| (distinct_id, expr, Some(suffix), tail));
     let shashthi_suffix_branch = shashthi_suffix_branch_raw;
 
     // Parses `suffix_eligible_atom` once, then checks for an optional
     // trailing suffix marker (aggregate, date part, or window spec).
+    //
+    // A non-genitive operand of an aggregate, date part or function takes
+    // the genitive pronoun (`दिनाङ्कः इत्यस्य वर्षम्`); a genitive one is the
+    // shashthi branch above. A bare nominative (`दिनानि माध्यम्`) is not.
+    //
+    // The operand's predicate and the tail's comparison would be the same
+    // attempt at the same position when nothing comes between them, and the
+    // comparison's right side is a whole expression, so trying both nests
+    // the attempts and doubles the parse time with every item of a list (a
+    // 20-column INSERT took 50 s). So a tail comparison is tried only after
+    // a predicate or a suffix; with neither, only EXISTS can follow.
     let general_or_plain_branch = distinct_prefix.clone()
-        .then(suffix_eligible_atom)
-        // A non-genitive operand of an aggregate, date part or function takes
-        // the genitive pronoun (`दिनाङ्कः इत्यस्य वर्षम्`); a genitive one is the
-        // shashthi branch above. A bare nominative (`दिनानि माध्यम्`) is not.
-        .then(suffix_modifiers_mandatory.or_not())
-        .map(|((distinct_id, expr), suffix)| (distinct_id, expr, suffix));
+        .then(suffix_eligible)
+        .then(choice((
+            operand_predicate
+                .then(suffix_modifiers_mandatory.clone().or_not())
+                .then(tail.clone().or_not())
+                .map(|((predicate, suffix), tail)| (Some(predicate), suffix, tail)),
+            suffix_modifiers_mandatory
+                .then(tail.or_not())
+                .map(|(suffix, tail)| (None, Some(suffix), tail)),
+            exists_continuation.or_not().map(|tail| (None, None, tail)),
+        )))
+        .map(|((distinct_id, operand), (predicate, suffix, tail))| {
+            let expr = match predicate {
+                Some(OperandPredicate::Null(rikta, negated)) => build_null_check_expr(operand, rikta, negated),
+                Some(OperandPredicate::Comparison(c)) => build_comparison_expr(operand, *c),
+                None => operand,
+            };
+            (distinct_id, expr, suffix, tail)
+        });
 
     let suffix_part = choice((
         shashthi_suffix_branch,
@@ -2201,7 +2295,7 @@ pub(crate) fn parse_expr_atom<'a>(
     // `विशिष्ट-` (DISTINCT) is said of an aggregate's values (`विशिष्टायाः
     // भाषायाः गणना`); anywhere else it used to be dropped from the SQL, so
     // it is reported there (without failing the parse, so nothing masks it).
-    .validate(|(distinct_id, expr, suffix_opt), e, emitter| {
+    .validate(|(distinct_id, expr, suffix_opt, tail), e, emitter| {
         let mut final_expr = expr;
         let mut compound_distinct = false;
         match &mut final_expr {
@@ -2249,7 +2343,7 @@ pub(crate) fn parse_expr_atom<'a>(
         let misplaced = |what: &str| Rich::custom(span, format!(
             "`विशिष्ट-` (DISTINCT) is said of an aggregate's values (`विशिष्टायाः भाषायाः गणना`), not of {}", what
         ));
-        match suffix_opt {
+        let built = match suffix_opt {
             Some((Some((func, window, pronoun_id)), _, _)) => {
                 if let Some(win) = window {
                     if final_distinct_id.is_some() {
@@ -2301,7 +2395,8 @@ pub(crate) fn parse_expr_atom<'a>(
                 }
                 final_expr
             }
-        }
+        };
+        (built, tail)
     });
 
     // COUNT(*) counts rows: `पङ्क्तीनाम् गणना` ("the count of the rows"),
@@ -2373,15 +2468,13 @@ pub(crate) fn parse_expr_atom<'a>(
     // ("… is [not] found"). The subquery is parsed once, as the ordinary
     // atom suffix_part already produces, and a trailing `[न] विद्यते` turns
     // it into EXISTS / NOT EXISTS.
-    let exists_continuation = just(Token::Na).or_not().then_ignore(just(Token::Vidyate));
-    let suffix_part_with_optional_comparison = suffix_part.clone()
-        .then(choice((
-            exists_continuation.map(|na| Err(na.is_some())),
-            parse_comparison_continuation(recurse_expr.clone()).map(Ok),
-        )).or_not())
-        .try_map(|(left, continuation_opt), span| match continuation_opt {
-            Some(Ok(continuation)) => Ok(build_comparison_expr(left, continuation)),
-            Some(Err(negated)) => match left {
+    //
+    // The tail is parsed inside each branch above (so that a branch can say
+    // which tails are new at its position) and applied here.
+    let suffix_part_with_optional_comparison = suffix_part
+        .try_map(|(left, tail), span| match tail {
+            Some(Tail::Comparison(continuation)) => Ok(build_comparison_expr(left, *continuation)),
+            Some(Tail::Exists(negated)) => match left {
                 Expression::Subquery(subquery) => Ok(Expression::Exists { subquery, negated }),
                 _ => Err(Rich::custom(span, "'विद्यते' (EXISTS) needs a subquery: यत् <query> इति विद्यते")),
             },
@@ -2393,10 +2486,10 @@ pub(crate) fn parse_expr_atom<'a>(
     // चतुर्थांशाङ्कः, …) or by `<number> भागेषु/भागयोः`, so it fails at once on
     // anything else, while suffix_part would commit to the `५` of
     // `५ भागेषु भागाङ्कः` as a literal.
-    choice((
+    budget_gate().ignore_then(choice((
         other_part,
         suffix_part_with_optional_comparison,
-    )).boxed()
+    ))).boxed()
 }
 
 /// Parse a full expression (with optional logical operators)

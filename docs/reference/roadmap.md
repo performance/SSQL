@@ -29,7 +29,7 @@
 | Self-joins & Views | ✅ | ✅ | a CTE names the second role / `इति दृश्यम्` |
 | Subqueries (`WHERE`, `IN`, `EXISTS`, `FROM`) | ✅ | ✅ | `यत् ... इति` |
 | CASE expressions | ✅ | ✅ | `वरणम् यस्मिन् ... तस्मिन् ... अन्यस्मिन्` |
-| DISTINCT & OFFSET | ✅ | ✅ | `पुनरुक्तिम् विना भाषा` / `विशिष्टायाः भाषायाः गणना`, `<n> अपसारेण` |
+| DISTINCT & OFFSET | ✅ | ✅ | `पुनरुक्तिम् विना भाषा` / `विशिष्टायाः भाषायाः गणना`, `<n> इति अपसारेण` |
 | Set operations (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`) | ✅ | ✅ | `सङ्गमः`, `सर्वसङ्गमः`, `प्रतिच्छेदः`, `वर्जनम्` |
 | String, Date/Time & Null-handling builtins | ✅ | ✅ | `महावर्णरूपम्`, `खण्डः`, `वर्षम्`, `होरा`, `विकल्पः` |
 | Transactions (`BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`) | ✅ | ✅ | `व्यवहारः प्रारभ्यताम्`, `व्यवहारः स्थिरीक्रियताम्`, `व्यवहारः प्रत्याह्रियताम्`, `सङ्ग्रहबिन्दुः स्थाप्यताम्` |

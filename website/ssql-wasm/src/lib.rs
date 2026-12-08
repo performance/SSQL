@@ -832,7 +832,10 @@ fn next_clause_marker_in_statement<'a>(lexer_tokens: &'a [LexerToken], idx: usiz
             break;
         }
         match tok.text.as_str() {
-            "नियमेन" | "समूहनियमेन" | "मेलनेन" | "वाममेलनेन" | "दक्षिणमेलनेन" | "पूर्णमेलनेन" | "समूहेन" | "क्रमेण" | "मित्या" | "रच्यताम्" | "निवेश्यताम्" | "परिवर्त्यताम्" => return Some(tok.text.as_str()),
+            "नियमेन" | "समूहनियमेन" | "मेलनेन" | "वाममेलनेन" | "दक्षिणमेलनेन" | "पूर्णमेलनेन" | "समूहेन" | "क्रमेण" | "मित्या" | "रच्यताम्" => return Some(tok.text.as_str()),
+            // INSERT and UPDATE verbs of every number name their column targets alike.
+            "निवेश्यताम्" | "निवेश्येताम्" | "निवेश्यन्ताम्" => return Some("निवेश्यताम्"),
+            "परिवर्त्यताम्" | "परिवर्त्येताम्" | "परिवर्त्यन्ताम्" => return Some("परिवर्त्यताम्"),
             _ => {}
         }
     }
@@ -1439,7 +1442,7 @@ fn expand_single_line_dql(line: &str) -> String {
 
         cur.push(w);
 
-        // Break after `इति <clause_marker>` or `<N> अपसारेण`
+        // Break after `इति <clause_marker>`, keeping `<N> इति मित्या <M> इति अपसारेण` on one line
         let prev_is_iti = cur.len() >= 2 && cur[cur.len() - 2] == "इति";
         let is_clause_end = (prev_is_iti
             && matches!(
@@ -1448,8 +1451,8 @@ fn expand_single_line_dql(line: &str) -> String {
             ))
             || (prev_is_iti
                 && w == "मित्या"
-                && !(i + 2 < words.len() && words[i + 2] == "अपसारेण"))
-            || w == "अपसारेण";
+                && !(i + 3 < words.len() && words[i + 3] == "अपसारेण"))
+            || (prev_is_iti && w == "अपसारेण");
 
         if is_clause_end {
             lines.push(format!("    {}", cur.join(" ")));

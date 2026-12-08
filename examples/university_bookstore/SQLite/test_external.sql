@@ -3,4 +3,4 @@
 
 SELECT title, price
 FROM books
-WHERE price > ?;
+WHERE price > ?1;

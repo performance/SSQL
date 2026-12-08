@@ -37,6 +37,9 @@ pub struct Validator<'a> {
     // from visit_dql, which would require threading Result through the
     // whole visitor) and surfaced as a hard error at the end of validate().
     reserved_alias_errors: Vec<String>,
+    /// The names declared with `बाह्या सञ्ज्ञा`, which a LIMIT or OFFSET may
+    /// take as its count.
+    external_values: Vec<String>,
 }
 
 impl<'a> Validator<'a> {
@@ -50,6 +53,7 @@ impl<'a> Validator<'a> {
             cte_columns: HashMap::new(),
             cte_numbers: HashMap::new(),
             reserved_alias_errors: Vec::new(),
+            external_values: Vec::new(),
         }
     }
 
@@ -68,7 +72,7 @@ impl<'a> Validator<'a> {
 
     /// The columns written are the subject of the passive verb, so its number
     /// agrees with how many there are, exactly as a SELECT's verb does:
-    /// `शीर्षकम् "…" च मूल्यम् ३० च निवेश्येताम्` (two columns, dual).
+    /// `शीर्षकम् "…" इति च मूल्यम् ३० इति च निवेश्येताम्` (two columns, dual).
     fn check_dml_verb_agreement(&mut self, dml: &crate::ast::DmlStatement) {
         fn list_len(expr: &Expression) -> usize {
             match expr {
@@ -109,7 +113,20 @@ impl<'a> Validator<'a> {
 
     fn visit_ast(&mut self, ast: &AstNode) {
         match ast {
-            AstNode::QueryBatch { statements, .. } => {
+            AstNode::QueryBatch { statements, parameters, .. } => {
+                self.external_values = parameters.iter().map(|p| p.name.text.clone()).collect();
+                // An external value named like a column reads as that column
+                // wherever the column could stand (`col = col`, `SET ? = ?`).
+                for p in parameters {
+                    let column = self.schema.resolve_column(&p.name.text, None)
+                        .or_else(|| self.schema.resolve_column(&p.name.pratipadika, None));
+                    if let Some((sql_name, _, _)) = column {
+                        self.warnings.push(format!(
+                            "Grammar Warning: the external value `{}` has the name of the column `{}`; give it a name of its own",
+                            p.name.text, sql_name
+                        ));
+                    }
+                }
                 // A CTE belongs to the one statement after it (it is emitted
                 // as that statement's WITH); a later statement naming it got
                 // SQL with no such table.
@@ -994,12 +1011,14 @@ impl<'a> Validator<'a> {
         if windowed {
             self.warnings.push("Grammar Warning: a window function (`… यत्र …`) is computed after the filter, the grouping and the group filter, so it cannot be used in them; compute it in a CTE and filter that".to_string());
         }
-        // LIMIT and OFFSET count rows: a whole number.
+        // LIMIT and OFFSET count rows: a whole number, or an external value
+        // the application binds one to.
         if let Some(limit) = &dql.limit {
             for (what, e) in std::iter::once(("मित्या", &limit.count)).chain(limit.offset.iter().map(|o| ("अपसारेण", o))) {
                 let whole = matches!(&**e, Expression::Literal(crate::ast::Literal::Number(n)) if !n.contains('.') && !n.starts_with('-'));
-                if !whole {
-                    self.warnings.push(format!("Grammar Warning: `{}` takes a whole number of rows", what));
+                let external = matches!(&**e, Expression::Identifier(id) if self.external_values.iter().any(|v| v == &id.text || v == &id.pratipadika));
+                if !whole && !external {
+                    self.warnings.push(format!("Grammar Warning: `{}` takes a whole number of rows, or an external value (`बाह्या सञ्ज्ञा`)", what));
                 }
             }
         }

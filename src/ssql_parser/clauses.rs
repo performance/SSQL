@@ -99,8 +99,10 @@ pub(crate) fn parse_order_by_clause<'a>(
     clause
 }
 
-/// Parse LIMIT clause: atom इति मित्या
-/// Parse LIMIT clause: atom इति मित्या OR (atom) इति मित्या
+/// LIMIT and OFFSET: `<n> इति मित्या [<m> इति अपसारेण]` ("with the measure n,
+/// by setting m aside"). `इति` marks each count as what the word takes, a
+/// number or an external value alike; a declined word beside the instrumental
+/// with nothing linking them (`पृष्ठारम्भः अपसारेण`) is not a sentence.
 
 pub(crate) fn parse_limit_clause<'a>(
     expr_parser: impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone + 'a,
@@ -111,6 +113,7 @@ pub(crate) fn parse_limit_clause<'a>(
         .then_ignore(just(Token::Mitya))
         .then(
              parse_expression_item(expr_parser.clone(), subquery_parser.clone())
+             .then_ignore(just(Token::Iti))
              .then_ignore(just(Token::Apasarena))
              .or_not()
         )

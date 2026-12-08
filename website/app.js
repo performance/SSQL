@@ -144,7 +144,7 @@ const CHIP_CATEGORIES = {
     { label: "इति पूर्णमेलनेन", insert: "इति पूर्णमेलनेन ", sql: "FULL JOIN ON", cat: "Clause" },
     { label: "इति मित्या", insert: "इति मित्या ", sql: "LIMIT <n>", cat: "Clause" },
     { label: "इति मित्या", insert: "इति मित्या ", sql: "LIMIT <n> (with अपसारेण)", cat: "Clause" },
-    { label: "अपसारेण", insert: "अपसारेण ", sql: "OFFSET <m>", cat: "Clause" },
+    { label: "इति अपसारेण", insert: "इति अपसारेण ", sql: "OFFSET <m>", cat: "Clause" },
     { label: "पुनरुक्तिम् विना", insert: "पुनरुक्तिम् विना ", sql: "DISTINCT", cat: "Modifier" },
     { label: "सर्वम्", insert: "सर्वम् ", sql: "SELECT *", cat: "Pronoun" },
     { label: "मध्ये अस्ति", insert: "मध्ये अस्ति ", sql: "BETWEEN low AND high", cat: "Clause" },
@@ -983,10 +983,12 @@ async function executeSqliteQuery(sqlString) {
     return { columns: [], rows: [] };
   }
 
-  // Substitute default sample bind values if the query contains `?` placeholders
-  if (cleanedSql.includes("?")) {
+  // An external value compiles to a numbered placeholder (`?1`, `?2`, ...);
+  // the playground puts a sample value in its place. String literals are
+  // matched first so a `?` inside one is left alone.
+  if (/\?\d/.test(cleanedSql)) {
     const defaultBind = /isbn/i.test(cleanedSql) ? "'978-1234567890'" : "20";
-    cleanedSql = cleanedSql.replace(/\?/g, defaultBind);
+    cleanedSql = cleanedSql.replace(/'(?:[^']|'')*'|\?\d+/g, (m) => (m.startsWith("?") ? defaultBind : m));
   }
 
   // Make CREATE VIEW idempotent in interactive playground sessions

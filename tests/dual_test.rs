@@ -36,7 +36,7 @@ fn plural_is_not_the_table() {
 
 #[test]
 fn written_to_in_the_locative_dual() {
-    let sql = compile("दम्पत्योः सङ्ख्या १ च मूल्यम् २ च निवेश्येताम् ।").unwrap();
+    let sql = compile("दम्पत्योः सङ्ख्या १ इति च मूल्यम् २ इति च निवेश्येताम् ।").unwrap();
     assert!(sql.contains("INSERT INTO couples (id, price) VALUES (1, 2)"), "{}", sql);
     let sql = compile("दम्पत्योः सङ्ख्या ५ इत्यस्याः अधिका अस्ति इति नियमेन मूल्यम् १ इति परिवर्त्यताम् ।").unwrap();
     assert!(sql.contains("UPDATE couples SET price = 1 WHERE id > 5"), "{}", sql);

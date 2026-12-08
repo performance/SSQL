@@ -1659,16 +1659,21 @@ fn transpile_insert(
             .ok_or_else(|| anyhow::anyhow!("Column '{}' not found in table '{}'", c, sql_table))?;
         let col_nom = format_col_with_vibhakti(tbl, col, false, Vibhakti::Prathama, morphology);
         let val_ssql = transpile_value_expr(v, &scope, morphology)?;
-        pairs.push(format!("{} {}", col_nom, val_ssql));
+        pairs.push(format!("{} {} इति", col_nom, val_ssql));
     }
 
-    // The inserted columns are the verb's subject: its number agrees with
-    // how many there are. Every list item carries its च.
+    // Each value is given as UPDATE gives one, `<col> <value> इति`. The
+    // inserted columns are the verb's subject: its number agrees with how
+    // many there are. Several pairs form a च-list, every item with its च; a
+    // single pair takes none.
     let verb = match pairs.len() {
         1 => "निवेश्यताम्",
         2 => "निवेश्येताम्",
         _ => "निवेश्यन्ताम्",
     };
+    if pairs.len() == 1 {
+        return Ok(format!("{} {} {} ।", tbl_saptami, pairs[0], verb));
+    }
     Ok(format!("{} {} च {} ।", tbl_saptami, pairs.join(" च "), verb))
 }
 

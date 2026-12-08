@@ -20,7 +20,7 @@
 | ORDER BY | `ORDER BY x ASC` | ✅ Implemented (`<col> आरोहः इति क्रमेण`, before the select list) | ✅ |
 | ORDER BY DESC | `ORDER BY x DESC` | ✅ Implemented (`अवरोहः इति क्रमेण`) | ✅ |
 | LIMIT | `LIMIT 10` | ✅ Implemented (`१० इति मित्या`) | ✅ |
-| OFFSET | `LIMIT 10 OFFSET 5` | ✅ Implemented (`१० इति मित्या ५ अपसारेण`) | ✅ |
+| OFFSET | `LIMIT 10 OFFSET 5` | ✅ Implemented (`१० इति मित्या ५ इति अपसारेण`) | ✅ |
 | DISTINCT | `SELECT DISTINCT` | ✅ Implemented (`पुनरुक्तिम् विना` before the select list, "without repetition"; in an aggregate `विशिष्टायाः भाषायाः गणना`) | ✅ |
 
 ## JOINs

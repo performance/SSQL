@@ -16,6 +16,11 @@ pub struct CompilationResult {
     pub sql: Option<String>,
     #[pyo3(get)]
     pub error: Option<String>,
+    /// For each SQL statement, in order, the declared names of the external
+    /// values it binds, in binding order (`?1`/`$1` first). An application
+    /// binds `[values[name] for name in parameters[i]]` to statement `i`.
+    #[pyo3(get)]
+    pub parameters: Vec<Vec<String>>,
 }
 
 /// The main SSQL Compiler class exposed to Python
@@ -85,6 +90,7 @@ impl Compiler {
                 success: false,
                 sql: None,
                 error: Some(format!("Compiler lock poisoned: {}", e)),
+                parameters: Vec::new(),
             }),
         };
 
@@ -93,11 +99,15 @@ impl Compiler {
                 success: true,
                 sql: Some(sql),
                 error: None,
+                parameters: compiler.statement_parameters.iter()
+                    .map(|statement| statement.iter().map(|p| p.name.clone()).collect())
+                    .collect(),
             }),
             Err(e) => Ok(CompilationResult {
                 success: false,
                 sql: None,
                 error: Some(format!("{:#}", e)),
+                parameters: Vec::new(),
             }),
         }
     }

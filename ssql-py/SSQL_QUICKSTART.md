@@ -114,6 +114,21 @@ bound when the query runs.
 पुस्तकेभ्यः मूल्यम् लक्षितमूल्यम् इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।
 ```
 
+Each statement numbers the values it uses in declaration order, `?1, ?2, …` in
+SQLite and `$1, $2, …` in PostgreSQL, and a value used twice keeps its one
+number. A comment above the statement gives the order (`-- Bind: ?1 =
+लक्षितमूल्यम् (numeric)`), and `compile_safe` returns it for every statement:
+
+```python
+result = compiler.compile_safe(source)
+values = {"लक्षितमूल्यम्": 50}
+for names in result.parameters:          # one list per SQL statement
+    args = [values[name] for name in names]
+```
+
+A declared value must be used, must not have a column's name, and takes one
+type, the type of the column it is compared with or given to.
+
 ## Writing rules
 
 - Only Devanagari is used, except inside quoted string literals; numbers are

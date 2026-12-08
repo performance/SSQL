@@ -87,11 +87,13 @@ Every column declaration follows the pattern `<ColumnNominative> इति [Cons
 SSQL uses the **Locative Plural (`सप्तमी बहुवचनम्`, `-एषु` / `-आसु`)** for `INSERT INTO` and `UPDATE`, and the **Ablative Plural (`पञ्चमी बहुवचनम्`, `-एभ्यः` / `-आभ्यः`)** for `DELETE FROM`:
 
 ### 1. `INSERT INTO` (`निवेश्यताम्` / `निवेश्येताम्` / `निवेश्यन्ताम्`)
-Place the target table in the **Locative Plural** (`पुस्तकेषु` = "into books"), list each `<ColumnNominative> <Value>` pair followed by `च`, and end with the passive verb. The columns are the verb's subject, so - exactly as with `आह्रियताम्` in a `SELECT` - its number agrees with how many there are: `निवेश्यताम्` for one column, `निवेश्येताम्` for two, `निवेश्यन्ताम्` for three or more:
+Place the target table in the **Locative Plural** (`पुस्तकेषु` = "into books"), give each value as `<ColumnNominative> <Value> इति` (`इति` marks the value as what the column receives, exactly as in `UPDATE` below), put `च` after every pair when there are several, and end with the passive verb. The columns are the verb's subject, so - exactly as with `आह्रियताम्` in a `SELECT` - its number agrees with how many there are: `निवेश्यताम्` for one column, `निवेश्येताम्` for two, `निवेश्यन्ताम्` for three or more:
 
 ```ssql
-पुस्तकेषु सङ्ख्या १०१ च शीर्षकम् "अष्टाध्यायी" च अङ्कः "978-0000000101" च भाषा "Sanskrit" च मूल्यम् ५० च निवेश्यन्ताम् ।
+पुस्तकेषु सङ्ख्या १०१ इति च शीर्षकम् "अष्टाध्यायी" इति च अङ्कः "978-0000000101" इति च भाषा "Sanskrit" इति च मूल्यम् ५० इति च निवेश्यन्ताम् ।
 ```
+
+A column is left empty (`NULL`) with the adjective that agrees with it, as in an `UPDATE`: `भाषा रिक्ता इति`.
 
 ### 2. `UPDATE` (`इति परिवर्त्यताम्`)
 Place the target table in the **Locative Plural** (`पुस्तकेषु`), filter with `इति नियमेन` (`WHERE`), give each new value as `<ColumnNominative> <NewValue> इति` (`इति` marks the value as the column's new content), and end with `परिवर्त्यताम् ।` ("let it be changed"):

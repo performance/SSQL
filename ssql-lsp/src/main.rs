@@ -347,6 +347,14 @@ impl Backend {
                     diagnostics.push(Self::make_error_diag(range, "ssql-codegen", msg));
                 }
             }
+            // A declared external value is used; the compiler rejects one that is not.
+            for (i, name) in params.iter().enumerate() {
+                if !codegen.used_params.contains(&i) {
+                    let msg = format!("`{}` is declared as an external value (`बाह्या सञ्ज्ञा`) but not used: remove the declaration, or use the value", name.name.text);
+                    let range = Self::find_token_range_from_message(source, &lexer_tokens, &msg);
+                    diagnostics.push(Self::make_error_diag(range, "ssql-codegen", msg));
+                }
+            }
         }
 
         // 8. Style and Purity Linter
@@ -447,7 +455,7 @@ impl Backend {
             "आह्रियेताम्" => Some(("Verb (क्रियापदम्)", "SELECT ... (द्विवचनम् — 2 columns)", "Karmaṇi Loṭ dual verb: fetches exactly 2 projected items.")),
             "आह्रियन्ताम्" => Some(("Verb (क्रियापदम्)", "SELECT ... (बहुवचनम् — 3+ columns)", "Karmaṇi Loṭ plural verb: fetches 3 or more projected items.")),
             "रच्यताम्" => Some(("Verb (क्रियापदम्)", "CREATE TABLE / VIEW / INDEX / FUNCTION", "Karmaṇi Loṭ verb: creates a schema object (`इति पटलम्`, `इति दृश्यम्`, `इति सूची`) or a pure function (`शुद्धम् कार्यम्`).")),
-            "निवेश्यताम्" | "निवेश्येताम्" | "निवेश्यन्ताम्" => Some(("Verb (क्रियापदम्)", "INSERT INTO ...", "Karmaṇi Loṭ verb: inserts `<column> <value>` pairs into a locative-plural table; it agrees with the number of columns.")),
+            "निवेश्यताम्" | "निवेश्येताम्" | "निवेश्यन्ताम्" => Some(("Verb (क्रियापदम्)", "INSERT INTO ...", "Karmaṇi Loṭ verb: inserts `<column> <value> इति` pairs, as UPDATE changes them, into a locative-plural table; it agrees with the number of columns.")),
             "परिवर्त्यताम्" | "परिवर्त्येताम्" | "परिवर्त्यन्ताम्" => Some(("Verb (क्रियापदम्)", "UPDATE ... SET ...", "Karmaṇi Loṭ verb: sets `<column> <value> इति` pairs on a locative-plural table, with a filter or `सर्वत्र`.")),
             "निष्कास्यताम्" => Some(("Verb (क्रियापदम्)", "DELETE FROM ...", "Karmaṇi Loṭ verb: deletes the rows matching `इति नियमेन`.")),
             "लुप्यताम्" => Some(("Verb (क्रियापदम्)", "DROP ...", "Karmaṇi Loṭ verb: drops a table, view, index or column.")),
@@ -470,7 +478,7 @@ impl Backend {
             "समूहनियमेन" => Some(("Clause Marker (तृतीया)", "HAVING ...", "Marks the group filter (`… इति समूहनियमेन`).")),
             "क्रमेण" => Some(("Clause Marker (तृतीया)", "ORDER BY ...", "Marks the sort keys, before the select list (`मूल्यम् अवरोहः इति क्रमेण`).")),
             "मित्या" => Some(("Clause Marker (तृतीया)", "LIMIT <n>", "Limits the number of rows, before the select list (`५ इति मित्या`).")),
-            "अपसारेण" => Some(("Clause Marker (तृतीया)", "OFFSET <n>", "Skips rows after a LIMIT (`५ इति मित्या २ अपसारेण`).")),
+            "अपसारेण" => Some(("Clause Marker (तृतीया)", "OFFSET <n>", "Skips rows after a LIMIT (`५ इति मित्या २ इति अपसारेण`).")),
             "पुनरुक्तिम्" | "विना" => Some(("Modifier", "SELECT DISTINCT", "`पुनरुक्तिम् विना` (\"without repetition\") before the select list removes repeated rows.")),
             "विशिष्टस्य" | "विशिष्टायाः" | "विशिष्टयोः" | "विशिष्टानाम्" => Some(("Modifier (विशेषणम्)", "COUNT(DISTINCT x) …", "Inside an aggregate, agrees with its genitive argument (`विशिष्टायाः भाषायाः गणना`).")),
             "सह" => Some(("Postposition (निपातः)", "JOIN", "Follows an instrumental-plural table (`ग्राहकैः सह … इति मेलनेन`); `<table> सह सर्वमेलनेन` is a CROSS JOIN.")),

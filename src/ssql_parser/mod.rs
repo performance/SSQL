@@ -213,7 +213,21 @@ pub(crate) const GROUP_MARK: &str = "\u{1}group";
 /// chumsky drops emitted errors on backtracking, so only the groups of the
 /// parse that succeeded are left.
 fn parse_with_groups(tokens: &[Token]) -> Result<(crate::ast::AstNode, Vec<(usize, usize)>), Vec<String>> {
+    // The corpus tries at most ~40 expression atoms per token, most files
+    // under 3; a parse that tries far more is re-deriving the same text
+    // without end (as the INSERT list once did, 2^n atoms for n columns).
+    parse_with_groups_within(tokens, 50_000 + 500 * tokens.len() as u64)
+}
+
+fn parse_with_groups_within(tokens: &[Token], budget: u64) -> Result<(crate::ast::AstNode, Vec<(usize, usize)>), Vec<String>> {
+    expr::reset_parse_budget(budget);
     let (output, errors) = parse_query_batch().parse(tokens).into_output_errors();
+    if expr::parse_budget_exceeded() {
+        return Err(vec![format!(
+            "Parsing this statement tried more than {} readings of its parts. Name its parts with a CTE (`<name> इति आख्या …`) and read them from there",
+            expr::parse_steps() - 1
+        )]);
+    }
     let (marks, errors): (Vec<_>, Vec<_>) = errors.into_iter().partition(
         |e| matches!(e.reason(), chumsky::error::RichReason::Custom(m) if m == GROUP_MARK),
     );
@@ -437,12 +451,27 @@ mod tests {
         }
     }
 
+    /// A parse that tries more expression atoms than its budget stops with
+    /// an error (the browser build has no other way to stop one).
+    #[test]
+    fn parse_stops_at_its_budget() {
+        let tokens = vec![
+            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तक".into() },
+            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षक".into() },
+            Token::FetchVerb("आह्रियताम्".to_string()),
+            Token::Purnadanda,
+        ];
+        assert!(parse_with_groups_within(&tokens, u64::MAX).is_ok());
+        let errors = parse_with_groups_within(&tokens, 0).unwrap_err();
+        assert!(errors[0].contains("readings of its parts"), "{:?}", errors);
+    }
+
     #[test]
     fn test_parse_tritiya_comparison() {
-        // अङ्कः ? इत्यनेन समः अस्ति इति नियमेन
+        // अङ्कः लक्ष्यम् इत्यनेन समः अस्ति इति नियमेन
         let tokens = vec![
             Token::Prathama { text: "अङ्कः".into(), vachana: Vachana::Eka, pratipadika: "अङ्कः".into() },
-            Token::Prathama { text: "?".into(), vachana: Vachana::Eka, pratipadika: "?".into() },
+            Token::Prathama { text: "लक्ष्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्य".into() },
             Token::Tritiya { text: "इत्यनेन".into(), vachana: Vachana::Eka, pratipadika: "इत्यनेन".into() },
             Token::Samam("समः".to_string()),
             Token::Asti,

@@ -261,7 +261,7 @@ use crate::types::Vachana;
         
         let schema = load_university_bookstore_schema();
 
-        // One form each (expert review F3, Q7): `<col> <value>` pairs, and
+        // One form each (Q7): `<col> <value> इति` pairs, as in UPDATE, and
         // INSERT … SELECT as `<table> [<cols>] यत् <query> इति <verb>`.
         let test_cases = vec![
             (
@@ -277,7 +277,7 @@ use crate::types::Vachana;
                 "INSERT INTO publishers (name, id) SELECT t1.name, t1.id FROM authors t1;"
             ),
             (
-                "प्रकाशकेषु नाम \"गीता\" च सङ्ख्या १० च निवेश्येताम्।",
+                "प्रकाशकेषु नाम \"गीता\" इति च सङ्ख्या १० इति च निवेश्येताम्।",
                 "INSERT INTO publishers (name, id) VALUES ('गीता', 10);"
             ),
         ];
@@ -285,6 +285,8 @@ use crate::types::Vachana;
         // The former alternatives are no longer accepted.
         for retired in [
             "प्रकाशकेषु लेखकेभ्यः नाम आह्रियताम् निवेश्यताम्।",
+            "प्रकाशकेषु नाम \"गीता\" च सङ्ख्या १० च निवेश्येताम्।",
+            "प्रकाशकेषु नाम्नि \"गीता\" इति च सङ्ख्यायाम् १० इति च निवेश्येताम्।",
             "प्रकाशकेषु नाम्नि \"गीता\" च सङ्ख्यायाम् १० च निवेश्येताम्।",
             "प्रकाशकेषु \"गीता\" नाम्नि च १० सङ्ख्यायाम् च निवेश्येताम्।",
             "प्रकाशकेषु \"गीता\" नाम इति च १० सङ्ख्या इति च निवेश्येताम्।",

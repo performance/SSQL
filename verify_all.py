@@ -30,16 +30,17 @@ if not os.path.exists(COMPILER_BIN):
     COMPILER_BIN = os.path.join(BASE_DIR, "target", "debug", "ssql_compiler")
 
 # Test bind values for the corpus's few genuinely parameterized queries
-# (SSQL's बाह्य/external-parameter syntax, compiled to a literal "?" per
-# placeholder). Keyed by path relative to BASE_DIR, one entry per "?" in
-# file order. This harness has no real application to supply these values
+# (SSQL's `बाह्या सञ्ज्ञा` external values, compiled to numbered placeholders,
+# `?1..?n` in SQLite and `$1..$n` in PostgreSQL, in declaration order).
+# Keyed by path relative to BASE_DIR, one entry per declared value, in
+# declaration order. This harness has no real application to supply these values
 # at runtime, so it substitutes a plausible, hardcoded test value directly
 # into the compiled SQL text before executing it - not real parameter
 # binding (there's no driver-level bind step involved for either dialect),
 # just enough to actually exercise these queries end-to-end instead of
 # permanently skipping them. Only ever fabricate a value here, never treat
-# a query as parameterized without one - see the "?" in
-# compiled-SQL check below for the fallback (still skips silently for any
+# a query as parameterized without one - see the placeholder
+# check below for the fallback (still skips silently for any
 # future parameterized query that isn't listed here).
 TEST_BIND_VALUES = {
     # university_bookstore/SAMSQL now has a real seed.सं (25 books) -
@@ -49,6 +50,23 @@ TEST_BIND_VALUES = {
     "examples/university_bookstore/SAMSQL/03_book_details_by_isbn.सं": ["978-1234567890"],  # Data Structures and Algorithms
     "examples/university_bookstore/SAMSQL/test_external.सं": [50],  # matches 4 seeded books priced above $50
 }
+
+PLACEHOLDER_OR_STRING = re.compile(r"'(?:[^']|'')*'|[?$](\d+)")
+
+
+def bind_placeholders(sql, values):
+    """Put each value in place of its numbered placeholder (`?N` / `$N`),
+    leaving string literals alone."""
+    def repl(m):
+        if m.group(1) is None:
+            return m.group(0)
+        return format_sql_literal(values[int(m.group(1)) - 1])
+    return PLACEHOLDER_OR_STRING.sub(repl, sql)
+
+
+def is_parameterized_sql(sql):
+    return any(m.group(1) for m in PLACEHOLDER_OR_STRING.finditer(sql))
+
 
 def format_sql_literal(value):
     if isinstance(value, str):
@@ -658,7 +676,7 @@ def run_incremental_verification(dialects, compile_only=False):
                     log_step(state, dialect, pname, "DQL", f"Compile {qname}", "FAILED", err_q_comp)
                     continue
 
-                # A compiled query containing a "?"
+                # A compiled query containing a numbered
                 # placeholder (SSQL's बाह्य/external-parameter syntax) is a
                 # parameterized template meant to be run by an application
                 # supplying real bind values, not a standalone-executable
@@ -671,8 +689,8 @@ def run_incremental_verification(dialects, compile_only=False):
                 # still verified above regardless.
                 with open(out_q_sql, "r", encoding="utf-8") as f:
                     q_sql_text = f.read()
-                # SQLite's placeholder is `?`, PostgreSQL's `$1..$n`.
-                is_parameterized = "?" in q_sql_text or re.search(r"\$\d+", q_sql_text) is not None
+                # SQLite's placeholders are `?1..?n`, PostgreSQL's `$1..$n`.
+                is_parameterized = is_parameterized_sql(q_sql_text)
                 rel_qfile = os.path.relpath(qfile, BASE_DIR)
                 bind_values = TEST_BIND_VALUES.get(rel_qfile) if is_parameterized else None
 
@@ -682,12 +700,7 @@ def run_incremental_verification(dialects, compile_only=False):
                     log_step(state, dialect, pname, "DQL", f"Verify {qname}", "SKIPPED", "Parameterized query - requires application-supplied bind value(s)")
                 else:
                     if bind_values is not None:
-                        bound_sql = q_sql_text
-                        for v in bind_values:
-                            bound_sql = bound_sql.replace("?", format_sql_literal(v), 1)
-                        # `$10` before `$1`, so a shorter number never eats a longer one.
-                        for i in range(len(bind_values), 0, -1):
-                            bound_sql = bound_sql.replace(f"${i}", format_sql_literal(bind_values[i - 1]))
+                        bound_sql = bind_placeholders(q_sql_text, bind_values)
                         exec_sql_path = out_q_sql + ".bound.sql"
                         with open(exec_sql_path, "w", encoding="utf-8") as bf:
                             bf.write(bound_sql)
@@ -716,11 +729,9 @@ def run_incremental_verification(dialects, compile_only=False):
                             if ref:
                                 with open(ref, "r", encoding="utf-8") as rf:
                                     ref_sql = rf.read()
-                                # A parameterised reference gets the query's bind values
-                                # (SQLite `?`, Postgres `$1..$n`).
-                                for i, v in enumerate(bind_values or [], start=1):
-                                    ref_sql = ref_sql.replace("?", format_sql_literal(v), 1) if dialect == "sqlite" \
-                                        else ref_sql.replace(f"${i}", format_sql_literal(v))
+                                # A parameterised reference gets the query's bind values.
+                                if bind_values:
+                                    ref_sql = bind_placeholders(ref_sql, bind_values)
                                 bound_ref = out_q_sql + ".reference.bound.sql"
                                 with open(bound_ref, "w", encoding="utf-8") as bf:
                                     bf.write(ref_sql)

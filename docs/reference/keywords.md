@@ -168,7 +168,7 @@ CTE), and the name is made negative.
 | `समूहनियमेन` | "by the group rule" | HAVING |
 | `मेलनेन` | "by joining" | JOIN ON |
 | `मित्या` | "by limit" | LIMIT |
-| `अपसारेण` | "by setting aside" | OFFSET, after a LIMIT (`५ इति मित्या २ अपसारेण`) |
+| `अपसारेण` | "by setting aside" | OFFSET, after a LIMIT (`५ इति मित्या २ इति अपसारेण`) |
 | `पुनरुक्तिम् विना` | "without repetition" | SELECT DISTINCT (`पुनरुक्तिम् विना भाषा आह्रियताम्`); inside an aggregate, COUNT(DISTINCT x) is `विशिष्टायाः भाषायाः गणना` |
 
 All of these come before the select list, which stands next to its verb:

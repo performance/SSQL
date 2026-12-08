@@ -29,6 +29,9 @@ import build_site  # noqa: E402
 import math
 import re
 
+# A numbered placeholder (`?N`), or a string literal to skip over.
+_PLACEHOLDER_OR_STRING = re.compile(r"'(?:[^']|'')*'|\?(\d+)")
+
 
 def _register_sqlite_udfs(conn: sqlite3.Connection) -> None:
     conn.create_function(
@@ -156,10 +159,12 @@ class PlaygroundHandler(SimpleHTTPRequestHandler):
                 columns: list[str] = []
                 rows: list[list] = []
                 for stmt in stmts:
-                    q_count = stmt.count("?")
-                    if q_count > 0:
+                    # An external value is `?N` (numbered in declaration
+                    # order); the playground binds a sample value to each.
+                    numbers = [int(m.group(1)) for m in _PLACEHOLDER_OR_STRING.finditer(stmt) if m.group(1)]
+                    if numbers:
                         default_val = "978-1234567890" if "isbn" in stmt.lower() else 20
-                        cur.execute(stmt, [default_val] * q_count)
+                        cur.execute(stmt, [default_val] * max(numbers))
                     else:
                         cur.execute(stmt)
                     if cur.description:
