@@ -41,7 +41,7 @@ indexmap = "2.1"
 pretty_assertions = "1.4"
 # Prepares compiled SQL in tests/language_rules_test.rs, so a query that
 # compiles to invalid SQL fails the suite instead of shipping.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 
 [profile.dev]
