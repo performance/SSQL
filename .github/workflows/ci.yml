@@ -63,6 +63,10 @@ jobs:
       - name: Dependency security audit
         run: cargo audit
 
+      # The WebAssembly crate has its own lockfile, shipped in the playground and ssql-wasm.
+      - name: Dependency security audit (WebAssembly crate)
+        run: cargo audit --file website/ssql-wasm/Cargo.lock
+
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 

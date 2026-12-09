@@ -88,6 +88,13 @@ pub struct CompileResponse {
     pub diagnostics: Vec<StructuredDiagnostic>,
     pub tokens: Vec<TokenBreakdown>,
     pub tables: Vec<SchemaTableSummary>,
+    /// For each SQL statement, in order, the declared names of the external
+    /// values it binds, in binding order (`?1`/`$1` first). Empty unless
+    /// `ok`. The same as the Python package's `CompilationResult.parameters`.
+    pub parameters: Vec<Vec<String>>,
+    /// The same shape as `parameters`: each value's SQL type from the schema
+    /// (`"integer"`, `"text"`, …), or `null` when nothing gives it one.
+    pub parameter_types: Vec<Vec<Option<String>>>,
 }
 
 #[derive(Serialize)]
@@ -1267,6 +1274,8 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 diagnostics,
                 tokens: Vec::new(),
                 tables: Vec::new(),
+                parameters: Vec::new(),
+                parameter_types: Vec::new(),
             };
             return serde_json::to_string(&resp).unwrap_or_default();
         }
@@ -1294,6 +1303,8 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 diagnostics,
                 tokens: Vec::new(),
                 tables: Vec::new(),
+                parameters: Vec::new(),
+                parameter_types: Vec::new(),
             };
             return serde_json::to_string(&resp).unwrap_or_default();
         }
@@ -1333,6 +1344,12 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 diagnostics,
                 tokens: token_breakdowns,
                 tables: summarize_schema(&compiler.schema),
+                parameters: compiler.statement_parameters.iter()
+                    .map(|statement| statement.iter().map(|p| p.name.clone()).collect())
+                    .collect(),
+                parameter_types: compiler.statement_parameters.iter()
+                    .map(|statement| statement.iter().map(|p| p.sql_type.clone()).collect())
+                    .collect(),
             };
             serde_json::to_string(&resp).unwrap_or_default()
         }
@@ -1360,6 +1377,8 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 diagnostics,
                 tokens: token_breakdowns,
                 tables: summarize_schema(&compiler.schema),
+                parameters: Vec::new(),
+                parameter_types: Vec::new(),
             };
             serde_json::to_string(&resp).unwrap_or_default()
         }
@@ -1597,6 +1616,36 @@ mod tests {
         assert_eq!(rev["ok"], true, "Expected transpile ok=true, got: {}", rev_json);
         let ssql_out = rev["ssql"].as_str().unwrap();
         assert!(ssql_out.contains("पुस्तकेभ्यः"), "Expected पुस्तकेभ्यः in SSQL: {}", ssql_out);
+    }
+
+    #[test]
+    fn test_parameters_and_their_types() {
+        let schema = r#"
+पुस्तकानि इति पटलम् "books" इति आख्या पुस्तक इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत्र
+    प्राथमिकी क्रमिका सङ्ख्या इति पूर्णाङ्कः "id" इति आख्या सङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् च
+    शीर्षकम् इति वाक्यम् "title" इति आख्या शीर्षक इति नपुंसकलिङ्गम् एकवचनम् च
+    मूल्यम् इति वास्तविकः "price" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+  इति पटलम् ।
+"#;
+        let query = "नवशीर्षकम् इति बाह्या सञ्ज्ञा । नवमूल्यम् इति बाह्या सञ्ज्ञा । पृष्ठपरिमाणम् इति बाह्या सञ्ज्ञा ।\n\
+            पुस्तकेषु शीर्षकम् नवशीर्षकम् इति च मूल्यम् नवमूल्यम् इति च निवेश्येताम् ।\n\
+            पुस्तकेभ्यः मूल्यम् नवमूल्यम् इत्यस्मात् अधिकम् अस्ति इति नियमेन पृष्ठपरिमाणम् इति मित्या शीर्षकम् आह्रियताम् ।";
+        for dialect in ["sqlite", "postgres"] {
+            let parsed: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(query, schema, dialect)).unwrap();
+            assert_eq!(parsed["ok"], true, "{}", parsed);
+            assert_eq!(parsed["parameters"], serde_json::json!([["नवशीर्षकम्", "नवमूल्यम्"], ["नवमूल्यम्", "पृष्ठपरिमाणम्"]]));
+            assert_eq!(parsed["parameter_types"], serde_json::json!([["text", "numeric"], ["numeric", "integer"]]));
+        }
+
+        let untyped = "अङ्कसङ्ख्या इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यस्य अङ्कसङ्ख्या इत्यनेन सन्निकटनम् आह्रियताम् ।";
+        let parsed: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(untyped, schema, "sqlite")).unwrap();
+        assert_eq!(parsed["parameters"], serde_json::json!([["अङ्कसङ्ख्या"]]));
+        assert_eq!(parsed["parameter_types"], serde_json::json!([[null]]));
+
+        let failed: serde_json::Value = serde_json::from_str(&compile_ssql_wasm("पुस्तकेभ्यः शीर्षकम् ।", schema, "sqlite")).unwrap();
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["parameters"], serde_json::json!([]));
+        assert_eq!(failed["parameter_types"], serde_json::json!([]));
     }
 
     #[test]

@@ -126,6 +126,21 @@ for names in result.parameters:          # one list per SQL statement
     args = [values[name] for name in names]
 ```
 
+`result.parameter_types` has the same shape and gives each value's type, the
+one the comment shows: `"integer"`, `"text"`, `"numeric"` or `"date"`, or
+`None` for a value nothing gives a type (one used only as a function's
+operand). Use it to check or convert input before binding:
+
+```python
+for names, types in zip(result.parameters, result.parameter_types):
+    for name, sql_type in zip(names, types):
+        if sql_type == "integer":
+            values[name] = int(values[name])
+```
+
+The playground's WebAssembly module returns the same two lists, `parameters`
+and `parameter_types`, in the JSON from `compile_ssql_wasm`.
+
 A declared value must be used, must not have a column's name, and takes one
 type, the type of the column it is compared with or given to.
 

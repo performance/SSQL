@@ -21,6 +21,12 @@ pub struct CompilationResult {
     /// binds `[values[name] for name in parameters[i]]` to statement `i`.
     #[pyo3(get)]
     pub parameters: Vec<Vec<String>>,
+    /// The same shape as `parameters`: for each value, the SQL type the
+    /// schema gives it (`"integer"`, `"text"`, `"numeric"`, `"date"`, …), or
+    /// `None` when nothing gives it one (a value used only as a function's
+    /// operand). The same types as the `-- Bind:` comment shows.
+    #[pyo3(get)]
+    pub parameter_types: Vec<Vec<Option<String>>>,
 }
 
 /// The main SSQL Compiler class exposed to Python
@@ -91,6 +97,7 @@ impl Compiler {
                 sql: None,
                 error: Some(format!("Compiler lock poisoned: {}", e)),
                 parameters: Vec::new(),
+                parameter_types: Vec::new(),
             }),
         };
 
@@ -102,12 +109,16 @@ impl Compiler {
                 parameters: compiler.statement_parameters.iter()
                     .map(|statement| statement.iter().map(|p| p.name.clone()).collect())
                     .collect(),
+                parameter_types: compiler.statement_parameters.iter()
+                    .map(|statement| statement.iter().map(|p| p.sql_type.clone()).collect())
+                    .collect(),
             }),
             Err(e) => Ok(CompilationResult {
                 success: false,
                 sql: None,
                 error: Some(format!("{:#}", e)),
                 parameters: Vec::new(),
+                parameter_types: Vec::new(),
             }),
         }
     }

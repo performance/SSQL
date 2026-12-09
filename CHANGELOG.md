@@ -3,6 +3,40 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.3.1 (2026-12-08)
+
+Nothing to change: every source that compiled on 0.3.0 compiles to the same
+SQL.
+
+### Added
+
+- **Each external value's type, as data.** The Python
+  `CompilationResult.parameter_types` has the same shape as `parameters`: one
+  list per SQL statement, one entry per value, in binding order. Each entry is
+  the type the schema gives the value (`"integer"`, `"text"`, `"numeric"`,
+  `"date"`), or `None` for a value nothing gives a type, i.e. one used only as
+  a function's operand. These are the types the `-- Bind:` comment shows, so
+  an application no longer needs to parse that comment.
+
+  ```python
+  r = compiler.compile_safe(source)
+  r.parameters       # [["नवशीर्षकम्", "नवमूल्यम्"]]
+  r.parameter_types  # [["text", "numeric"]]
+  ```
+
+- **The WebAssembly `compile_ssql_wasm` JSON** gains the same two fields,
+  `parameters` and `parameter_types` (`null` for an untyped value). Both are
+  empty lists when `ok` is false.
+
+### Changed
+
+- **Dependency updates:**
+  - serde 1.0.230, pin-project-lite 0.2.19 and tokio 1.54.1; the earlier
+    versions had been yanked, and tokio also had RUSTSEC-2026-0386;
+  - in the WebAssembly bundle, serde_json 1.0.157, for RUSTSEC-2026-0649,
+    -0650 and -0659. The 0.3.0 bundle shipped 1.0.154, because the release
+    audit checked only the main lockfile; it now checks both.
+
 ## 0.3.0 (2026-12-08)
 
 ### Breaking

@@ -28,6 +28,8 @@ import ssql
 REPO = Path(__file__).resolve().parent.parent
 COMPILER = REPO / "target" / "release" / "ssql_compiler"
 BOOKSTORE_SCHEMA = REPO / "examples" / "university_bookstore" / "SAMSQL" / "schema.सं"
+# Schemas for tutorials that define a table of their own; removed at exit.
+OWN_SCHEMAS = tempfile.TemporaryDirectory(prefix="ssql_parity_schemas_")
 
 # Teaching material (tutorial blocks, quiz and exercise solutions, featured
 # examples) must compile, except these, which are wrong on purpose.
@@ -73,10 +75,20 @@ def teaching_cases() -> list[tuple[str, Path, str]]:
     import verify_all  # noqa: E402  (reuses its tutorial block extraction)
 
     cases = []
+    bookstore = BOOKSTORE_SCHEMA.read_text(encoding="utf-8")
     for md in sorted((REPO / "docs" / "tutorials").rglob("*.md")):
+        # A table the tutorial defines itself (one the bookstore does not
+        # have) is there for the rest of that tutorial, as verify_all.py
+        # treats it: later blocks compile against the bookstore plus it.
+        schema, own_tables = BOOKSTORE_SCHEMA, []
         for n, (ssql_blocks, _) in enumerate(verify_all.tutorial_sections(md.read_text(encoding="utf-8")), 1):
             for i, block in enumerate(ssql_blocks, 1):
-                cases.append((f"{md.relative_to(REPO)} §{n} #{i}", BOOKSTORE_SCHEMA, block))
+                cases.append((f"{md.relative_to(REPO)} §{n} #{i}", schema, block))
+                defined = re.search(r'इति पटलम् "([^"]+)"', block) if "रच्यताम्" in block else None
+                if defined and f'इति पटलम् "{defined.group(1)}"' not in bookstore:
+                    own_tables.append(block.strip())
+                    schema = Path(OWN_SCHEMAS.name) / f"{len(list(Path(OWN_SCHEMAS.name).iterdir()))}.सं"
+                    schema.write_text(bookstore + "\n\n" + "\n\n".join(own_tables) + "\n", encoding="utf-8")
     quiz = json.loads((REPO / "docs" / "tutorials" / "quizzes" / "certification_quiz.json").read_text(encoding="utf-8"))
     for item in quiz:
         cases.append((f"quiz {item['id']}", BOOKSTORE_SCHEMA, item["solution_ssql"]))

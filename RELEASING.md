@@ -58,7 +58,8 @@ PATCH for fixes.
 1. Make sure `main` has everything that is to go out, and that it is green:
    - `cargo test --release -p ssql_compiler -p ssql-lsp`;
    - `cargo test --release` in `website/ssql-wasm`;
-   - `cargo audit`;
+   - `cargo audit`, and `cargo audit --file website/ssql-wasm/Cargo.lock`
+     (the WebAssembly crate has its own lockfile);
    - `uv run verify_all.py --dialect all`;
    - `uv run pytest`;
    - `uv run python3 scripts/check_frontend_parity.py`.
