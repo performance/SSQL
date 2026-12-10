@@ -351,7 +351,6 @@ impl<'a> AstTransformer<'a> {
                 if args.iter().any(|a| matches!(a, Expression::NamedArg { .. })) {
                     let stem = name
                         .trim_end_matches("म्")
-                        .trim_end_matches('ं')
                         .trim_end_matches('ः');
                     if let Some(expected_params) = self
                         .schema
@@ -366,12 +365,10 @@ impl<'a> AstTransformer<'a> {
                                     let p_stem = param
                                         .pratipadika
                                         .trim_end_matches("म्")
-                                        .trim_end_matches('ं')
                                         .trim_end_matches('ः');
                                     let p_text_stem = param
                                         .text
                                         .trim_end_matches("म्")
-                                        .trim_end_matches('ं')
                                         .trim_end_matches('ः');
                                     if p_stem == expected_stem
                                         || p_text_stem == expected_stem

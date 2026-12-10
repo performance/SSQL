@@ -124,12 +124,8 @@ impl<'a> SemanticResolver<'a> {
     }
 
 fn normalize_sanskrit_word(text: &str) -> String {
-    let mut normalized = text.to_string();
-    if normalized.ends_with('ं') {
-        normalized.pop();
-        normalized.push_str("म्");
-    }
-    normalized.replace('ण', "न")
+    // A final anusvāra never reaches here: the lexer reads it as म्.
+    text.replace('ण', "न")
 }
 
     fn resolve_identifier(&self, id: &mut Identifier, table_context: Option<&str>) {

@@ -462,8 +462,8 @@ impl<'a> Validator<'a> {
 
         // 1. Ablative source check: a table is read in the ablative plural; a
         // CTE in the ablative of the number it is declared in (a collective
-        // singular such as `शिक्षकपटलम्` is read `शिक्षकपटलात्`; expert review K2);
-        // a table named by a dual word (`दम्पती`) in the ablative dual.
+        // singular such as `शिक्षकपटलम्` is read `शिक्षकपटलात्`; expert review K2).
+        // A table's dual is refused before parsing (`check_table_not_dual`).
         let source_table = &dql.source.table;
         let is_ablative = source_table.vibhakti_form.vibhakti == Vibhakti::Panchami;
         let is_plural = source_table.vibhakti_form.vachana == Vachana::Bahu;
@@ -481,16 +481,7 @@ impl<'a> Validator<'a> {
                 ));
             }
         }
-        let dual_table = cte_number.is_none()
-            && self.schema.tables.get(&table_pratipadika).map_or(false, |t| t.number == Vachana::Dvi);
-        if dual_table {
-            if !is_ablative || source_table.vibhakti_form.vachana != Vachana::Dvi {
-                self.warnings.push(format!(
-                    "Grammar Warning: the table `{}` is declared dual, so it is read in the ablative dual (you used '{}')",
-                    table_pratipadika, source_table.text
-                ));
-            }
-        } else if !is_ablative || (!is_plural && cte_number.is_none()) {
+        if !is_ablative || (!is_plural && cte_number.is_none()) {
             self.warnings.push(format!(
                 "Grammar Warning: FROM source table must be in the Ablative Plural form (Panchami Vibhakti, Bahuvachana), but you used '{}'",
                 source_table.text
@@ -1300,7 +1291,7 @@ impl<'a> Validator<'a> {
                                 let (mut r_gender, r_vachana) = self.get_expr_gender_and_vachana(right);
                                 if r_gender.is_none() {
                                     if let Expression::Identifier(r_id) = &**right {
-                                        if r_id.text.ends_with("म्") || r_id.text.ends_with('ं') {
+                                        if r_id.text.ends_with("म्") {
                                             r_gender = Some(Linga::Neuter);
                                         } else if r_id.text.ends_with('ः') {
                                             r_gender = Some(Linga::Masculine);
@@ -1619,7 +1610,6 @@ mod tests {
         tables.insert("विभाग".to_string(), TableInfo {
             sql_name: "sections".to_string(),
             gender: Linga::Masculine,
-            number: Vachana::Bahu,
             pratipadika: "विभाग".to_string(),
             fields,
             form_map,

@@ -116,6 +116,75 @@ fn cte_declarations(source: &str, out: &mut Vec<Declaration>) {
     }
 }
 
+/// A keyword where a declaration needs a name of its own (internal issue
+/// 0008): the declared name, the word before the `इति` that leads to
+/// `"sql" इति आख्या` (`<name> इति [constraints] <type> [constraints] "sql"
+/// इति आख्या`, `<name> इति पटलम् "sql" …`) or before `इति आख्या`; or the stem
+/// (`<stem> इति <gender>`).
+/// The parser cannot read a keyword as a name and says only "Expected
+/// Identifier", so this names the word. It is called only after parsing has
+/// failed, so it never refuses a source that parses.
+pub fn keyword_used_as_name(source: &str) -> Option<String> {
+    let tokens = tokenize(source).ok()?;
+    let text = |i: usize| tokens.get(i).map_or("", |t| t.text.as_str());
+    let is_keyword = |i: usize| {
+        tokens.get(i).map_or(false, |t| {
+            !matches!(t.token_type, TokenType::Identifier) && t.text.chars().all(|c| ('\u{0900}'..='\u{0963}').contains(&c) || ('\u{0970}'..='\u{097F}').contains(&c))
+        })
+    };
+    for i in 0..tokens.len() {
+        if text(i + 1) != "इति" || !is_keyword(i) {
+            continue;
+        }
+        // The declaration's physical name: the first quoted word after this
+        // इति, with nothing between them but words (constraints, the type).
+        let leads_to_sql_name = (i + 2..tokens.len())
+            .take_while(|&k| text(k) != "इति" && text(k) != "च" && text(k) != "।")
+            .any(|k| text(k).starts_with('"') && text(k + 1) == "इति" && text(k + 2) == "आख्या");
+        let slot = if gender_word(text(i + 2)).is_some() {
+            "a stem"
+        } else if text(i + 2) == "आख्या" || leads_to_sql_name {
+            "a declared name"
+        } else {
+            continue;
+        };
+        return Some(format!(
+            "`{}` at byte offset {} is an SSQL word, so it cannot be {}; choose another word for this table or column",
+            text(i),
+            tokens[i].position,
+            slot
+        ));
+    }
+    None
+}
+
+/// Why a table or a named query (CTE) is never declared dual, and what to
+/// declare instead. The dual says exactly two (`ग्रन्थौ`, "the two books"),
+/// and a table names a class of rows, however many it holds; the plural does
+/// that even for one (1.2.58 जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्). A word
+/// whose sense is a pair is no exception: `दम्पती` is one couple, a table of
+/// couples `दम्पतयः`. The dual stays for what is two: two columns
+/// (`आह्रियेताम्`), a range's two bounds (`इत्यनयोः`).
+pub fn dual_declaration_problem(stem: &str, gender: Linga, morph: &mut MorphologyEngine) -> String {
+    let gender_word = match gender {
+        Linga::Masculine => "पुंलिङ्गम्",
+        Linga::Feminine => "स्त्रीलिङ्गम्",
+        Linga::Neuter => "नपुंसकलिङ्गम्",
+    };
+    let instead = match morph
+        .decline_with_gender(stem, gender, Vachana::Bahu)
+        .ok()
+        .and_then(|t| t.forms.get(&Vibhakti::Prathama).cloned())
+    {
+        Some(plural) => format!("`{} … {} इति {} बहुवचनम्`", plural, stem, gender_word),
+        None => "`बहुवचनम्`".to_string(),
+    };
+    format!(
+        "declared dual, but the dual says exactly two, and a table or named query names a class of rows, however many it holds; declare it plural: {}",
+        instead
+    )
+}
+
 /// Every (stem, gender) pair declared in `source`, for corpus-wide
 /// consistency checks.
 pub fn declared_stems(source: &str) -> Vec<(String, Linga)> {
@@ -163,6 +232,10 @@ pub fn check_declarations(source: &str) -> Vec<DeclarationFinding> {
             push("name or stem contains non-Devanagari characters (use a compound, not `_`)".to_string());
             continue;
         }
+        if d.number == Vachana::Dvi && d.kind != DeclarationKind::Column {
+            push(dual_declaration_problem(&d.stem, d.gender, &mut morph));
+            continue;
+        }
         // There are no feminine अ-stems; the morphology would quietly decline
         // `कक्ष इति स्त्रीलिङ्गम्` as कक्षा, so the stem is written as declined.
         if d.gender == Linga::Feminine && ends_in_inherent_a(&d.stem) {
@@ -187,6 +260,25 @@ pub fn check_declarations(source: &str) -> Vec<DeclarationFinding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyword_as_a_name_is_named() {
+        let column = "सूचीः इति पटलम् \"lists\" इति आख्या पुस्तक इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत्र \
+             सूची इति वाक्यम् \"list\" इति आख्या सूची इति स्त्रीलिङ्गम् एकवचनम् इति पटलम् ।";
+        let found = keyword_used_as_name(column).unwrap();
+        assert!(found.starts_with("`सूची` at byte offset"), "{}", found);
+        assert!(found.contains("cannot be a declared name"), "{}", found);
+        // With constraints after इति, and after the type.
+        let constrained = "सूची इति अनिवार्या वाक्यम् \"list\" इति आख्या पुस्तक इति नपुंसकलिङ्गम् एकवचनम्";
+        assert!(keyword_used_as_name(constrained).unwrap().contains("cannot be a declared name"));
+        let after_type = "सूची इति पूर्णाङ्कः लेखकेषु बद्धा \"list\" इति आख्या पुस्तक इति नपुंसकलिङ्गम् एकवचनम्";
+        assert!(keyword_used_as_name(after_type).unwrap().contains("cannot be a declared name"));
+        // In the stem slot alone.
+        let stem = "क्रमः इति आख्या सूची इति स्त्रीलिङ्गम् एकवचनम्";
+        assert!(keyword_used_as_name(stem).unwrap().contains("cannot be a stem"));
+        // A compound that contains a keyword is a name of its own.
+        assert!(keyword_used_as_name("पुस्तकसूची इति वाक्यम् \"list\" इति आख्या पुस्तकसूची इति स्त्रीलिङ्गम् एकवचनम्").is_none());
+    }
 
     #[test]
     fn feminine_stem_in_a_is_a_finding() {

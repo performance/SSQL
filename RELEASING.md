@@ -34,7 +34,11 @@ change something:
 - the contract of the generated SQL changes, e.g. how placeholders are
   numbered or in what order values are bound;
 - a public interface changes incompatibly: a CLI flag, the Python API
-  (`Compiler`, `CompilationResult`) or the WASM exports.
+  (`Compiler`, `CompilationResult`) or the WASM exports;
+- the way the lexer reads every word changes (its spelling or character
+  rules), even when it only accepts more. Such a change reaches every
+  source, so it is not one new form. Example: 0.4.0 reads an anusvāra as
+  the standard spelling's nasal.
 
 Raise **PATCH** (`0.3.0` → `0.3.1`) for everything else that changes an
 artifact:

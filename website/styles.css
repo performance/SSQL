@@ -1813,6 +1813,10 @@ tbody tr:hover th {
   border-inline-start: 4px solid var(--brand-primary);
 }
 
+.diag-item.diag-info {
+  border-inline-start: 4px solid var(--brand-accent);
+}
+
 .diag-item.diag-ok {
   border-inline-start: 4px solid var(--status-ok-fg);
   background-color: var(--status-ok-bg);
@@ -2069,6 +2073,10 @@ tbody tr:hover th {
   font-weight: 700;
 }
 
+.gutter-line.has-info {
+  color: var(--brand-accent);
+}
+
 .code-stage {
   position: relative;
   min-inline-size: 0;
@@ -2210,6 +2218,12 @@ tbody tr:hover th {
 .diag-warn-span {
   text-decoration: underline wavy var(--brand-primary);
   text-decoration-thickness: 2px;
+}
+
+/* A note: another spelling the compiler reads the same. Nothing is wrong. */
+.diag-info-span {
+  text-decoration: underline dotted var(--brand-accent);
+  text-decoration-thickness: 1px;
 }
 
 /* Live Hover / Cursor Grammar Help Bar */

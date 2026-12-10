@@ -89,6 +89,27 @@ def test_parameter_with_no_column_has_no_type(books):
     assert r.parameters == [["अङ्कसङ्ख्या"]] and r.parameter_types == [[None]]
 
 
+def test_anusvara_spellings_compile_to_the_same_sql(books):
+    # Owner decision 2026-12-09 (internal issue 0002): an anusvāra before a
+    # stop is read as the class nasal, a final one as म्.
+    standard = books.compile_safe(
+        "नवसङ्ख्या इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः सङ्ख्या नवसङ्ख्या इत्यनया समा अस्ति इति नियमेन "
+        "शीर्षकम् च मूल्यम् च आह्रियेताम् ।"
+    )
+    typed = books.compile_safe(
+        "नवसंख्या इति बाह्या संज्ञा । पुस्तकेभ्यः संख्या नवसंख्या इत्यनया समा अस्ति इति नियमेन "  # lexicon-allow
+        "शीर्षकं च मूल्यं च आह्रियेतां ।"  # lexicon-allow
+    )
+    assert typed.success, typed.error
+    assert typed.sql == standard.sql
+    # Names are reported in the standard spelling; standard_spelling() turns
+    # an application's own key into it.
+    assert typed.parameters == [["नवसङ्ख्या"]]
+    assert ssql.standard_spelling("नवसंख्या") == "नवसङ्ख्या"  # lexicon-allow
+    assert ssql.standard_spelling("शीर्षकं") == "शीर्षकम्"  # lexicon-allow
+    assert ssql.standard_spelling("संस्कृतम्") == "संस्कृतम्"
+
+
 def test_no_parameters_and_failures_give_empty_lists(books):
     ok = books.compile_safe("पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।")
     assert ok.parameters == [[]] and ok.parameter_types == [[]]

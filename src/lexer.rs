@@ -16,15 +16,23 @@ fn is_invisible_format_char(c: char) -> bool {
     matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}')
 }
 
-/// The source without invisible formatting characters (outside string
-/// literals), plus, for every byte of the result, its offset in the
-/// original source so token positions still point into the user's text.
-fn strip_invisible_format_chars(source: &str) -> (String, Vec<usize>) {
-    let mut cleaned = String::with_capacity(source.len());
-    let mut origin = Vec::with_capacity(source.len() + 1);
+/// The source as the lexer reads it, plus, for every byte of the result,
+/// its offset in the typed source (and one more entry, the typed source's
+/// length), so token positions still point into the user's text.
+///
+/// Outside string literals, two things change, and nothing else:
+/// - invisible formatting characters are dropped;
+/// - each anusvāra is written as the standard spelling has it
+///   (`lexicon::anusvara_in_standard_spelling`): `संख्या` is read as <!-- lexicon-allow -->
+///   `सङ्ख्या`, `शीर्षकं` as `शीर्षकम्` (internal issue 0002). The bytes of <!-- lexicon-allow -->
+///   the replacement all map to the anusvāra's own offset.
+fn prepare_source(source: &str) -> (String, Vec<usize>) {
+    let chars: Vec<(usize, char)> = source.char_indices().collect();
+    let mut cleaned = String::with_capacity(source.len() + 16);
+    let mut origin = Vec::with_capacity(source.len() + 17);
     let mut in_string = false;
     let mut escaped = false;
-    for (offset, c) in source.char_indices() {
+    for (index, &(offset, c)) in chars.iter().enumerate() {
         if in_string {
             if escaped {
                 escaped = false;
@@ -37,6 +45,16 @@ fn strip_invisible_format_chars(source: &str) -> (String, Vec<usize>) {
             in_string = true;
         } else if is_invisible_format_char(c) {
             continue;
+        } else if c == '\u{0902}' {
+            let next = chars[index + 1..]
+                .iter()
+                .map(|&(_, n)| n)
+                .find(|&n| !is_invisible_format_char(n));
+            if let Some(nasal) = crate::lexicon::anusvara_in_standard_spelling(next) {
+                cleaned.push_str(nasal);
+                origin.extend(std::iter::repeat(offset).take(nasal.len()));
+                continue;
+            }
         }
         cleaned.push(c);
         origin.extend(std::iter::repeat(offset).take(c.len_utf8()));
@@ -45,12 +63,39 @@ fn strip_invisible_format_chars(source: &str) -> (String, Vec<usize>) {
     (cleaned, origin)
 }
 
-/// Tokenize SSQL source code
+/// Replace each "byte offset N" in a lexer message, an offset into the
+/// prepared source, with the offset of the same place in the typed source.
+fn map_message_offsets(message: &str, origin: &[usize]) -> String {
+    const MARKER: &str = "byte offset ";
+    let mut out = String::with_capacity(message.len());
+    let mut rest = message;
+    while let Some(i) = rest.find(MARKER) {
+        out.push_str(&rest[..i + MARKER.len()]);
+        let after = &rest[i + MARKER.len()..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        match digits.parse::<usize>() {
+            Ok(offset) => {
+                out.push_str(&origin[offset.min(origin.len() - 1)].to_string());
+                rest = &after[digits.len()..];
+            }
+            Err(_) => rest = after,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Tokenize SSQL source code. Token text is in the standard spelling;
+/// `position` and `source_len` locate the token in the typed source.
 pub fn tokenize(source: &str) -> Result<Vec<LexerToken>> {
-    let (cleaned, origin) = strip_invisible_format_chars(source);
-    let mut tokens = tokenize_visible(&cleaned)?;
+    let (cleaned, origin) = prepare_source(source);
+    let mut tokens = tokenize_visible(&cleaned)
+        .map_err(|e| anyhow::anyhow!(map_message_offsets(&e.to_string(), &origin)))?;
     for token in &mut tokens {
-        token.position = origin[token.position];
+        let start = token.position;
+        let end = (start + token.text.len()).min(origin.len() - 1);
+        token.position = origin[start];
+        token.source_len = origin[end] - origin[start];
     }
     Ok(tokens)
 }
@@ -116,6 +161,8 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                 token_type: TokenType::LParen,
                 text: ch.to_string(),
                 position: current_pos,
+
+                source_len: 0,
             });
             i += 1;
             current_pos += ch.len();
@@ -127,6 +174,8 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                 token_type: TokenType::RParen,
                 text: ch.to_string(),
                 position: current_pos,
+
+                source_len: 0,
             });
             i += 1;
             current_pos += ch.len();
@@ -138,6 +187,8 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                 token_type: TokenType::Purnadanda,
                 text: ch.to_string(),
                 position: current_pos,
+
+                source_len: 0,
             });
             i += 1;
             current_pos += ch.len();
@@ -191,6 +242,8 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                 token_type: TokenType::String(content),
                 text: text_with_quotes,
                 position: start_pos,
+
+                source_len: 0,
             });
             continue;
         }
@@ -241,6 +294,8 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                 token_type: TokenType::Number(text.clone()),
                 text,
                 position: start_pos,
+
+                source_len: 0,
             });
             continue;
         }
@@ -273,9 +328,10 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                     text, start_pos, why, use_instead
                 );
             }
-            // The spelling standard (lexicon.rs): `म्` not a final anusvāra,
-            // class nasals before stops, no chandrabindu, nukta or `_`, no
-            // denied word. String literals are data and are not checked.
+            // The spelling gate (lexicon.rs): no chandrabindu, nukta or `_`,
+            // no denied word. The nasals are already in the standard
+            // spelling (`prepare_source`). String literals are data and are
+            // not checked.
             if let Some(finding) = crate::lexicon::check_word(&text).into_iter().next() {
                 anyhow::bail!("`{}` at byte offset {}: {}", text, start_pos, finding.message);
             }
@@ -287,11 +343,15 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                     token_type: base_token_type,
                     text: base,
                     position: start_pos,
+
+                    source_len: 0,
                 });
                 tokens.push(LexerToken {
                     token_type: TokenType::Paryantam,
                     text: "पर्यन्तम्".to_string(),
                     position: start_pos + base_len,
+
+                    source_len: 0,
                 });
             } else {
                 let token_type = classify_token(&text);
@@ -299,6 +359,8 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                     token_type,
                     text,
                     position: start_pos,
+
+                    source_len: 0,
                 });
             }
             continue;
@@ -362,7 +424,6 @@ const REMOVED_FORMS: &[(&str, &str, &str)] = &[
     // The compound is good Sanskrit (6.3.42), but a parameter is declared in
     // one form only, the two words.
     ("बाह्यसञ्ज्ञा", "a parameter is declared with the two words, not the compound", "बाह्या सञ्ज्ञा"),
-    ("बाह्यसंज्ञा", "a parameter is declared with the two words, not the compound", "बाह्या सञ्ज्ञा"), // lexicon-allow
     ("अनिवार्य", "a constraint adjective agrees with its column", "अनिवार्यः / अनिवार्या / अनिवार्यम्"),
     ("वैकल्पिक", "a constraint adjective agrees with its column", "वैकल्पिकः / वैकल्पिकी / वैकल्पिकम्"),
     ("प्राथमिक", "a constraint adjective agrees with its column", "प्राथमिकः / प्राथमिकी / प्राथमिकम्"),
@@ -391,7 +452,6 @@ const REMOVED_FORMS: &[(&str, &str, &str)] = &[
     ("इत्येतयोः", "SSQL's pronouns are the इदम् forms", "इत्यनयोः"),
     ("इत्यया", "अया is Vedic; the classical instrumental is अनया", "इत्यनया"),
     ("इत्येतासाम्", "SSQL's pronouns are the इदम् forms", "इत्यासाम्"),
-    ("इत्येषां", "a final anusvāra is written म्", "इत्येषाम्"), // lexicon-allow
     // One verb per statement kind (expert review Q4).
     ("विलोप्यताम्", "it was a second DELETE verb", "निष्कास्यताम्"),
     ("नाश्यताम्", "it was a second DROP verb", "लुप्यताम्"),
@@ -414,10 +474,6 @@ const REMOVED_FORMS: &[(&str, &str, &str)] = &[
     ("अपुनरुक्तस्य", "it was a second DISTINCT form", "विशिष्टस्य"),
     ("अपुनरुक्तायाः", "it was a second DISTINCT form", "विशिष्टायाः"),
     ("अपुनरुक्तम्", "it was a second DISTINCT form", "पुनरुक्तिम् विना"),
-    // Keywords are spelt with the class nasal (approved spelling rule).
-    ("संज्ञा", "a nasal before a palatal is written ञ्", "सञ्ज्ञा"), // lexicon-allow
-    ("संगमः", "a nasal before a velar is written ङ्", "सङ्गमः"), // lexicon-allow
-    ("संकुलम्", "SSQL has no modules to import (and a nasal before a velar is written ङ्)", "the statement without an import"), // lexicon-allow
     ("सङ्कुलम्", "SSQL has no modules to import; the import was parsed and ignored", "the statement without an import"),
     ("पङ्कतीः", "it is misspelt", "पङ्क्तयः"),
     ("परिवर्तनेन", "the new value is marked by इति alone", "<column> <value> इति परिवर्त्यताम्"),
@@ -617,5 +673,60 @@ mod tests {
         let tokens = tokenize(r#"पुस्तकेभ्यः "a\"b\\c\n" ।"#).unwrap();
         let TokenType::String(content) = &tokens[1].token_type else { panic!("expected a string") };
         assert_eq!(content, r#"a"b\c\n"#);
+    }
+
+    /// Every token's typed text, sliced from the source by position and
+    /// source_len.
+    fn typed(src: &str) -> Vec<(String, String)> {
+        tokenize(src)
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.text.clone(), src[t.position..t.position + t.source_len].to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn anusvara_spellings_are_read_in_the_standard_spelling() { // lexicon-allow
+        let src = "पुस्तकेभ्यः शीर्षकं च पंक्तीनां गणना च आह्रियेतां ।"; // lexicon-allow
+        let tokens = typed(src);
+        let expected = [
+            ("पुस्तकेभ्यः", "पुस्तकेभ्यः"),
+            ("शीर्षकम्", "शीर्षकं"), // lexicon-allow
+            ("च", "च"),
+            ("पङ्क्तीनाम्", "पंक्तीनां"), // lexicon-allow
+            ("गणना", "गणना"),
+            ("च", "च"),
+            ("आह्रियेताम्", "आह्रियेतां"), // lexicon-allow
+            ("।", "।"),
+        ];
+        let got: Vec<(&str, &str)> = tokens.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn quoted_text_keeps_its_anusvara() { // lexicon-allow
+        let tokens = tokenize("पुस्तकेभ्यः \"संख्या शीर्षकं\" ।").unwrap(); // lexicon-allow
+        let TokenType::String(content) = &tokens[1].token_type else { panic!("expected a string") };
+        assert_eq!(content, "संख्या शीर्षकं"); // lexicon-allow
+    }
+
+    #[test]
+    fn spans_cover_the_typed_word_with_invisible_characters_and_paryantam() {
+        // A ZWJ inside a word, and an anusvāra just before पर्यन्तम्.
+        let src = "शीर्ष\u{200D}कं वर्तमानपंक्तिपर्यन्तम् ।"; // lexicon-allow
+        let tokens = typed(src);
+        assert_eq!(tokens[0], ("शीर्षकम्".to_string(), "शीर्ष\u{200D}कं".to_string())); // lexicon-allow
+        assert_eq!(tokens[1], ("वर्तमानपङ्क्ति".to_string(), "वर्तमानपंक्ति".to_string())); // lexicon-allow
+        assert_eq!(tokens[2], ("पर्यन्तम्".to_string(), "पर्यन्तम्".to_string()));
+    }
+
+    #[test]
+    fn error_offsets_point_into_the_typed_source() {
+        // Each anusvāra before the comma is read as two characters; the
+        // reported offset is still the comma's offset as typed.
+        let src = "शीर्षकं च मूल्यं च ,"; // lexicon-allow
+        let err = tokenize(src).unwrap_err().to_string();
+        let comma = src.find(',').unwrap();
+        assert!(err.contains(&format!("byte offset {}", comma)), "{}", err);
     }
 }

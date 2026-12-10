@@ -149,7 +149,7 @@ pub(crate) fn parse_source_clause<'a>(
         });
 
     let raw_source = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Panchami { text, vachana, pratipadika } | Token::Shashthi { text, vachana, pratipadika } => Ok(SourceClause {
+        Token::Panchami { text, vachana, pratipadika, .. } | Token::Shashthi { text, vachana, pratipadika, .. } => Ok(SourceClause {
             derived: None,
             table: Identifier {
                 text: text.clone(),
@@ -285,8 +285,8 @@ pub(crate) fn parse_select_item<'a>(
 pub(crate) fn parse_join_clause<'a>(
     expr_parser: impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone + 'a
 ) -> impl Parser<'a, &'a [Token], JoinClause, extra::Err<Rich<'a, Token>>> + Clone + 'a {
-    let tritiya_table = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Tritiya { text, vachana, pratipadika } => Ok(Identifier {
+    let tritiya_table = any().map(|t: Token| t.read_as(Vibhakti::Tritiya)).try_map(|tok, span: SimpleSpan| match tok {
+        Token::Tritiya { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Tritiya,

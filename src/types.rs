@@ -53,8 +53,9 @@ impl fmt::Display for Vibhakti {
 
 /// Sanskrit grammatical number (वचन)
 /// 
-/// For SSQL v1.0, we focus on singular and plural only.
-/// A column is always singular; a table may be declared in the dual.
+/// A column is always singular, and a table is never dual: the dual says
+/// exactly two. The dual is for what is two: two columns (`आह्रियेताम्`),
+/// the two bounds of a range (`इत्यनयोः`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Vachana {
     /// एकवचन - Singular

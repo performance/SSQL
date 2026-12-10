@@ -27,9 +27,15 @@ use anyhow::Result;
 /// Raw token from the grapheme-aware lexer (`src/lexer.rs`) before vibhakti annotation.
 #[derive(Debug, Clone)]
 pub struct LexerToken {
+    /// The token as the lexer read it, in the standard spelling.
     pub text: String,
     pub token_type: TokenType,
+    /// Byte offset of the token in the typed source.
     pub position: usize,
+    /// Byte length of the token as typed. It differs from `text.len()` when
+    /// the lexer changed the spelling (`संख्या` → `सङ्ख्या`) or dropped an <!-- lexicon-allow -->
+    /// invisible character, so a token's end is `position + source_len`.
+    pub source_len: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -191,6 +197,7 @@ impl Annotator {
         // Pass 2: Enrich tokens
         let enriched = self.pass2_enrich_tokens(&tokens, schema)?;
 
+        self.check_table_not_dual(&tokens, schema)?;
         self.check_table_qualifiers(&tokens, schema)?;
         self.check_column_number(&tokens, schema)?;
         self.check_statement_shape(&tokens, schema)?;
@@ -434,6 +441,119 @@ impl Annotator {
         Ok(())
     }
 
+    /// A table is never named in the dual. The dual says exactly two (`ग्रन्थाभ्याम्`,
+    /// "from the two books"), and a table names a class of rows, however many
+    /// it holds; the plural does that even for one (1.2.58
+    /// जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्). Each dual form gets the form
+    /// its place takes: the instrumental plural before `सह`; at the start of a
+    /// statement the ablative plural (read, delete) or, for a `-योः` form, the
+    /// locative plural (insert, update); the genitive singular before one of
+    /// the table's columns. Checked before parsing, since a dual form is taken in
+    /// a join or a write without any error, and elsewhere fails far from it.
+    /// A form that is also a singular or plural of some declared word, or a
+    /// fixed word, is left alone (`पत्रे` is also the locative singular). The
+    /// named queries (CTEs) a source declares are checked the same way.
+    fn check_table_not_dual(&mut self, tokens: &[LexerToken], schema: &crate::schema::Schema) -> CompilerResult<()> {
+        use Vibhakti::*;
+        struct Dual {
+            stem: String,
+            readings: Vec<Vibhakti>,
+            plural: crate::morphology::DeclensionTable,
+            genitive_singular: Option<String>,
+        }
+        let mut other_forms = std::collections::HashSet::new();
+        let mut duals: HashMap<String, Dual> = HashMap::new();
+        // The named queries (CTEs) this source declares, `<name> इति आख्या
+        // <stem> इति <gender> <number>`, are read like tables; so are the
+        // tables it declares (`… इति पटलम् "sql" इति आख्या <stem> …`), since a
+        // source that does not parse never reaches the schema.
+        let mut named: Vec<(String, crate::types::Linga)> = Vec::new();
+        for (i, w) in tokens.windows(6).enumerate() {
+            let cte = matches!(w[0].token_type, TokenType::Identifier);
+            let table = matches!(w[0].token_type, TokenType::String(_))
+                && i > 0
+                && tokens[i - 1].text == "पटलम्";
+            if !(cte || table) || w[1].text != "इति" || w[2].text != "आख्या" || w[4].text != "इति" {
+                continue;
+            }
+            let gender = match w[5].text.as_str() {
+                "पुंलिङ्गम्" => crate::types::Linga::Masculine,
+                "स्त्रीलिङ्गम्" => crate::types::Linga::Feminine,
+                "नपुंसकलिङ्गम्" => crate::types::Linga::Neuter,
+                _ => continue,
+            };
+            named.push((w[3].text.clone(), gender));
+        }
+        let tables = schema
+            .tables
+            .iter()
+            .filter(|(stem, _)| !schema.derived_tables.contains(*stem))
+            .map(|(_, t)| (t.pratipadika.clone(), t.gender));
+        let names: Vec<_> = tables.chain(named).collect();
+        for table in schema.tables.values() {
+            for col in table.fields.values() {
+                for number in [Vachana::Eka, Vachana::Bahu] {
+                    if let Ok(t) = self.morphology.decline_with_gender(&col.pratipadika, col.gender, number) {
+                        other_forms.extend(t.forms.into_values());
+                    }
+                }
+            }
+        }
+        for (stem, gender) in names {
+            let (Ok(singular), Ok(dual), Ok(plural)) = (
+                self.morphology.decline_with_gender(&stem, gender, Vachana::Eka),
+                self.morphology.decline_with_gender(&stem, gender, Vachana::Dvi),
+                self.morphology.decline_with_gender(&stem, gender, Vachana::Bahu),
+            ) else { continue };
+            for (case, form) in &dual.forms {
+                let entry = duals.entry(form.clone()).or_insert_with(|| Dual {
+                    stem: stem.clone(),
+                    readings: Vec::new(),
+                    plural: plural.clone(),
+                    genitive_singular: singular.forms.get(&Shashthi).cloned(),
+                });
+                entry.readings.push(*case);
+            }
+            other_forms.extend(singular.forms.into_values());
+            other_forms.extend(plural.forms.into_values());
+        }
+        for (index, token) in tokens.iter().enumerate() {
+            if !matches!(token.token_type, TokenType::Identifier) || other_forms.contains(&token.text) {
+                continue;
+            }
+            let Some(dual) = duals.get(&token.text) else { continue };
+            let next = tokens.get(index + 1).map(|t| t.text.as_str());
+            // A declaration's own name is the declaration check's to judge.
+            if next == Some("इति") && matches!(tokens.get(index + 2).map(|t| t.text.as_str()), Some("पटलम्" | "आख्या")) {
+                continue;
+            }
+            let reads = |case: Vibhakti| dual.readings.contains(&case);
+            let plural = |case: Vibhakti| dual.plural.forms.get(&case).cloned();
+            let starts_statement = index == 0 || tokens[index - 1].text == "।";
+            let instead = if next == Some("सह") && reads(Tritiya) {
+                plural(Tritiya).map(|p| format!("{} सह", p))
+            } else if starts_statement && reads(Panchami) {
+                plural(Panchami)
+            } else if starts_statement && reads(Saptami) {
+                plural(Saptami)
+            } else if reads(Shashthi) {
+                dual.genitive_singular.clone()
+            } else if reads(Panchami) {
+                plural(Panchami)
+            } else {
+                plural(Prathama)
+            };
+            let Some(instead) = instead else { continue };
+            return Err(crate::error::SemanticError::TableInDual {
+                word: token.text.clone(),
+                stem: dual.stem.clone(),
+                instead,
+            }
+            .into());
+        }
+        Ok(())
+    }
+
     fn check_table_qualifiers(&mut self, tokens: &[LexerToken], schema: &crate::schema::Schema) -> CompilerResult<()> {
         let mut plural_genitives: HashMap<String, (&crate::schema::TableInfo, String)> = HashMap::new();
         for table in schema.tables.values() {
@@ -529,7 +649,9 @@ impl Annotator {
                  self.symbol_table.add_symbol(entry);
              }
              
-             // Dvi (a table named by a dual word, like दम्पती)
+             // Dvi: a table is never named in the dual, but its dual forms are
+             // known, so that one is refused with its own error
+             // (`check_table_not_dual`) instead of as an unknown word.
              if let Ok(table) = self.morphology.decline_with_gender(pratipadika, gender, Vachana::Dvi) {
                  let mut entry = SymbolEntry::new(
                     pratipadika.to_string(),
@@ -761,16 +883,19 @@ mod tests {
                 text: "छात्रः".to_string(),
                 token_type: TokenType::Identifier,
                 position: 0,
+                source_len: "छात्रः".len(),
             },
             LexerToken {
                 text: "इति".to_string(),
                 token_type: TokenType::Iti,
                 position: 8,
+                source_len: "इति".len(),
             },
             LexerToken {
                 text: "पूर्णाङ्कः".to_string(),
                 token_type: TokenType::Identifier,
                 position: 12,
+                source_len: "पूर्णाङ्कः".len(),
             },
         ];
         
@@ -779,7 +904,6 @@ mod tests {
         schema.tables.insert("छात्र".to_string(), crate::schema::TableInfo {
             sql_name: "students".to_string(),
             gender: crate::types::Linga::Masculine,
-            number: Vachana::Bahu,
             pratipadika: "छात्र".to_string(),
             fields: std::collections::HashMap::new(),
             form_map: std::collections::HashMap::new(),

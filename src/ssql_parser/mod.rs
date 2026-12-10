@@ -383,16 +383,17 @@ mod tests {
     use super::parse_logical_expression; // Defined in this file
     use crate::ast::Literal;
     use crate::types::Vachana;
+    use super::token::Readings;
     use clauses::parse_where_clause;
     
     #[test]
     fn test_multi_column_with_trailing_cha() {
         // Multi-column: source col1 च col2 च verb
         let tokens = vec![
-            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तकेभ्यः".into() },
-            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षकम्".into() },
+            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तकेभ्यः".into(), readings: Readings::NONE },
+            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षकम्".into(), readings: Readings::NONE },
             Token::Cha,
-            Token::Prathama { text: "मूल्यम्".into(), vachana: Vachana::Eka, pratipadika: "मूल्यम्".into() },
+            Token::Prathama { text: "मूल्यम्".into(), vachana: Vachana::Eka, pratipadika: "मूल्यम्".into(), readings: Readings::NONE },
             Token::Cha,
             Token::FetchVerb("आह्रियेताम्".to_string()),
         ];
@@ -417,7 +418,7 @@ mod tests {
     fn test_parse_parameter_decl() {
         // Param: target_price ITI BAHYA SANJNA
         let _tokens = vec![
-            Token::Prathama { text: "लक्ष्यमूल्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्यमूल्यम्".into() },
+            Token::Prathama { text: "लक्ष्यमूल्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्यमूल्यम्".into(), readings: Readings::NONE },
             Token::Iti,
             Token::Bahya,
             Token::Sanjna,
@@ -428,14 +429,14 @@ mod tests {
         // Note: parse_parameter_decl is internal, but parse_query_batch uses it.
         // We'll test via parse which expects at least one statement, so let's add a dummy statement
         let full_tokens = vec![
-            Token::Prathama { text: "लक्ष्यमूल्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्यमूल्यम्".into() },
+            Token::Prathama { text: "लक्ष्यमूल्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्यमूल्यम्".into(), readings: Readings::NONE },
             Token::Iti,
             Token::Bahya,
             Token::Sanjna,
             Token::Purnadanda,
             // Dummy Select
-            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तकेभ्यः".into() },
-            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षकम्".into() },
+            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तकेभ्यः".into(), readings: Readings::NONE },
+            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षकम्".into(), readings: Readings::NONE },
             Token::FetchVerb("आह्रियताम्".to_string()),
         ];
         
@@ -456,8 +457,8 @@ mod tests {
     #[test]
     fn parse_stops_at_its_budget() {
         let tokens = vec![
-            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तक".into() },
-            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षक".into() },
+            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तक".into(), readings: Readings::NONE },
+            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षक".into(), readings: Readings::NONE },
             Token::FetchVerb("आह्रियताम्".to_string()),
             Token::Purnadanda,
         ];
@@ -470,9 +471,9 @@ mod tests {
     fn test_parse_tritiya_comparison() {
         // अङ्कः लक्ष्यम् इत्यनेन समः अस्ति इति नियमेन
         let tokens = vec![
-            Token::Prathama { text: "अङ्कः".into(), vachana: Vachana::Eka, pratipadika: "अङ्कः".into() },
-            Token::Prathama { text: "लक्ष्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्य".into() },
-            Token::Tritiya { text: "इत्यनेन".into(), vachana: Vachana::Eka, pratipadika: "इत्यनेन".into() },
+            Token::Prathama { text: "अङ्कः".into(), vachana: Vachana::Eka, pratipadika: "अङ्कः".into(), readings: Readings::NONE },
+            Token::Prathama { text: "लक्ष्यम्".into(), vachana: Vachana::Eka, pratipadika: "लक्ष्य".into(), readings: Readings::NONE },
+            Token::Tritiya { text: "इत्यनेन".into(), vachana: Vachana::Eka, pratipadika: "इत्यनेन".into(), readings: Readings::NONE },
             Token::Samam("समः".to_string()),
             Token::Asti,
             Token::Iti,
@@ -491,7 +492,7 @@ mod tests {
     fn test_parse_union_with_trailing_cha() {
         // A Cha B Cha Ityanayoh Sangamah
         let tokens = vec![
-            Token::Prathama { text: "A".into(), vachana: Vachana::Eka, pratipadika: "A".into() },
+            Token::Prathama { text: "A".into(), vachana: Vachana::Eka, pratipadika: "A".into(), readings: Readings::NONE },
             Token::Cha,
             Token::Number("100".into()),
             Token::Cha,
@@ -521,7 +522,7 @@ mod tests {
         // `मूल्यस्य योगः "total_valuation" इति आख्या` -- SUM(price) AS "total_valuation":
         // the alias after an aggregate must not be dropped.
         let tokens = vec![
-            Token::Shashthi { text: "मूल्यस्य".into(), vachana: Vachana::Eka, pratipadika: "मूल्य".into() },
+            Token::Shashthi { text: "मूल्यस्य".into(), vachana: Vachana::Eka, pratipadika: "मूल्य".into(), readings: Readings::NONE },
             Token::Yogah,
             Token::StringLit("total_valuation".into()),
             Token::Iti,

@@ -20,6 +20,10 @@ use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
+/// The diagnostic code of a word missing its final virāma (internal issue
+/// 0002): a hint, never an error of its own.
+const VIRAMA_HINT_CODE: &str = "SSQL-VIRAMA";
+
 #[derive(Debug)]
 struct Backend {
     client: Client,
@@ -126,10 +130,26 @@ impl Backend {
             Err(e) => format!("{:#}", e),
         };
         let tokens = tokenize(source).unwrap_or_default();
+        // A word missing its final virāma is shown on the word itself, as a
+        // hint with a quick fix, rather than as one more error line.
+        let virama_hints = compiler.missing_virama_suggestions(source).into_iter().map(|s| Diagnostic {
+            range: Range {
+                start: Self::offset_to_position(source, s.start),
+                end: Self::offset_to_position(source, s.end),
+            },
+            severity: Some(DiagnosticSeverity::HINT),
+            code: Some(NumberOrString::String(VIRAMA_HINT_CODE.to_string())),
+            code_description: None,
+            source: Some("ssql".to_string()),
+            message: format!("`{}` is not an SSQL word here, but `{}` is: did you mean `{}`, with a virāma?", s.typed, s.suggested, s.suggested),
+            related_information: None,
+            tags: None,
+            data: Some(serde_json::json!({ "suggested": s.suggested })),
+        });
         message
             .lines()
             .map(str::trim)
-            .filter(|line| !line.is_empty())
+            .filter(|line| !line.is_empty() && !line.starts_with("Hint:"))
             .map(|line| {
                 let range = if tokens.is_empty() {
                     Self::extract_lexer_error_range(source, line)
@@ -138,6 +158,7 @@ impl Backend {
                 };
                 Self::make_error_diag(range, "ssql", line.to_string())
             })
+            .chain(virama_hints)
             .collect()
     }
 
@@ -739,29 +760,103 @@ impl Backend {
     }
 
     fn append_lint_diagnostics(source: &str, diagnostics: &mut Vec<Diagnostic>) {
+        use ssql_compiler::linter::LintSeverity;
         for lint_diag in ssql_compiler::linter::lint_ssql_source(source) {
             let line_idx = lint_diag.line.saturating_sub(1) as u32;
-            diagnostics.push(Diagnostic {
-                range: Range {
-                    start: Position {
-                        line: line_idx,
-                        character: 0,
-                    },
-                    end: Position {
-                        line: line_idx,
-                        character: 120,
-                    },
+            let range = match lint_diag.span {
+                Some((start, end)) => Range {
+                    start: Backend::offset_to_position(source, start),
+                    end: Backend::offset_to_position(source, end),
                 },
-                severity: Some(DiagnosticSeverity::WARNING),
+                None => Range {
+                    start: Position { line: line_idx, character: 0 },
+                    end: Position { line: line_idx, character: 120 },
+                },
+            };
+            let (severity, message) = match lint_diag.severity {
+                // Another spelling the compiler reads the same: information
+                // only, with a quick fix (see `code_action`).
+                LintSeverity::Note => (DiagnosticSeverity::INFORMATION, lint_diag.message),
+                LintSeverity::Warning => (
+                    DiagnosticSeverity::WARNING,
+                    format!("{} (suggestion: {})", lint_diag.message, lint_diag.suggestion),
+                ),
+            };
+            diagnostics.push(Diagnostic {
+                range,
+                severity: Some(severity),
                 code: Some(NumberOrString::String(lint_diag.code.to_string())),
                 code_description: None,
                 source: Some("ssql-linter".to_string()),
-                message: format!("{} (suggestion: {})", lint_diag.message, lint_diag.suggestion),
+                message,
                 related_information: None,
                 tags: None,
                 data: None,
             });
         }
+    }
+
+    /// Quick fixes for the missing-virāma hints among `diagnostics`.
+    fn virama_code_actions(uri: &Url, diagnostics: &[Diagnostic]) -> Vec<CodeActionOrCommand> {
+        diagnostics
+            .iter()
+            .filter(|d| d.code == Some(NumberOrString::String(VIRAMA_HINT_CODE.to_string())))
+            .filter_map(|d| {
+                let suggested = d.data.as_ref()?.get("suggested")?.as_str()?.to_string();
+                let mut changes = HashMap::new();
+                changes.insert(uri.clone(), vec![TextEdit { range: d.range, new_text: suggested.clone() }]);
+                Some(CodeActionOrCommand::CodeAction(CodeAction {
+                    title: format!("Write `{}`", suggested),
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    diagnostics: Some(vec![d.clone()]),
+                    edit: Some(WorkspaceEdit { changes: Some(changes), ..Default::default() }),
+                    is_preferred: Some(true),
+                    ..Default::default()
+                }))
+            })
+            .collect()
+    }
+
+    /// Quick fixes for words in another spelling than the standard one
+    /// (LINT-003): one for each word in `range`, and one for the whole file.
+    fn spelling_code_actions(uri: &Url, source: &str, range: Range) -> Vec<CodeActionOrCommand> {
+        let notes = ssql_compiler::lexicon::nonstandard_spellings(source);
+        if notes.is_empty() {
+            return Vec::new();
+        }
+        let range_start = Backend::position_to_offset(source, range.start);
+        let range_end = Backend::position_to_offset(source, range.end);
+        let edit_for = |note: &ssql_compiler::lexicon::SpellingNote| TextEdit {
+            range: Range {
+                start: Backend::offset_to_position(source, note.start),
+                end: Backend::offset_to_position(source, note.end),
+            },
+            new_text: note.standard.clone(),
+        };
+        let action = |title: String, edits: Vec<TextEdit>, preferred: bool| {
+            let mut changes = HashMap::new();
+            changes.insert(uri.clone(), edits);
+            CodeActionOrCommand::CodeAction(CodeAction {
+                title,
+                kind: Some(CodeActionKind::QUICKFIX),
+                edit: Some(WorkspaceEdit { changes: Some(changes), ..Default::default() }),
+                is_preferred: Some(preferred),
+                ..Default::default()
+            })
+        };
+        let mut actions: Vec<CodeActionOrCommand> = notes
+            .iter()
+            .filter(|n| n.start <= range_end && range_start <= n.end)
+            .map(|n| action(format!("Use the standard spelling `{}`", n.standard), vec![edit_for(n)], true))
+            .collect();
+        if !actions.is_empty() && notes.len() > 1 {
+            actions.push(action(
+                format!("Use the standard spelling in this file ({} words)", notes.len()),
+                notes.iter().map(edit_for).collect(),
+                false,
+            ));
+        }
+        actions
     }
 
     async fn validate_document(&self, uri: Url, text: String) {
@@ -837,7 +932,7 @@ impl Backend {
         if let Ok(tokens) = tokenize(source) {
             for (idx, token) in tokens.iter().enumerate() {
                 let start = token.position;
-                let end = start + token.text.len();
+                let end = start + token.source_len;
                 if byte_offset >= start && byte_offset < end {
                     return Some(idx);
                 }
@@ -863,7 +958,7 @@ impl Backend {
             };
 
             let start_offset = start_token.position;
-            let end_offset = end_token.position + end_token.text.len();
+            let end_offset = end_token.position + end_token.source_len;
 
             let start_pos = Backend::offset_to_position(source, start_offset);
             let end_pos = Backend::offset_to_position(source, end_offset);
@@ -875,7 +970,7 @@ impl Backend {
         } else if span.0 >= tokens.len() {
             let last_token = tokens.last()?;
             let start_offset = last_token.position;
-            let end_offset = last_token.position + last_token.text.len();
+            let end_offset = last_token.position + last_token.source_len;
             let start_pos = Backend::offset_to_position(source, start_offset);
             let end_pos = Backend::offset_to_position(source, end_offset);
             return Some(Range {
@@ -903,6 +998,7 @@ impl LanguageServer for Backend {
                     TextDocumentSyncKind::FULL,
                 )),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 definition_provider: Some(OneOf::Left(true)),
                 document_formatting_provider: Some(OneOf::Left(true)),
                 completion_provider: Some(CompletionOptions {
@@ -1026,6 +1122,15 @@ impl LanguageServer for Backend {
         Ok(None)
     }
 
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        let uri = params.text_document.uri;
+        let docs_map = self.documents.read().unwrap();
+        let Some(source) = docs_map.get(&uri) else { return Ok(None) };
+        let mut actions = Backend::spelling_code_actions(&uri, source, params.range);
+        actions.extend(Backend::virama_code_actions(&uri, &params.context.diagnostics));
+        Ok(if actions.is_empty() { None } else { Some(actions) })
+    }
+
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
         let uri = params.text_document.uri;
         let docs_map = self.documents.read().unwrap();
@@ -1048,8 +1153,43 @@ impl LanguageServer for Backend {
 }
 
 impl Backend {
+    /// The hover line for a word typed in another spelling than the
+    /// standard one, if `offset` is in such a word.
+    fn spelling_hover_line(source: &str, offset: usize) -> Option<(String, Range)> {
+        ssql_compiler::lexicon::nonstandard_spellings(source)
+            .into_iter()
+            .find(|n| n.start <= offset && offset < n.end)
+            .map(|n| {
+                (
+                    format!(
+                        "Standard spelling: `{}`. SSQL reads `{}` the same: an anusvāra before a stop is that stop's nasal, and at the end of a word it is म्.",
+                        n.standard, n.typed
+                    ),
+                    Range {
+                        start: Backend::offset_to_position(source, n.start),
+                        end: Backend::offset_to_position(source, n.end),
+                    },
+                )
+            })
+    }
+
     fn get_hover_logic(data: &AnalysisData, source: &str, pos: Position) -> Option<Hover> {
         let offset = Backend::position_to_offset(source, pos);
+        let mut hover = Backend::symbol_hover(data, source, offset);
+        if let Some((line, range)) = Backend::spelling_hover_line(source, offset) {
+            hover = Some(match hover {
+                Some(Hover { contents: HoverContents::Array(mut contents), range: r }) => {
+                    contents.push(MarkedString::String(line));
+                    Hover { contents: HoverContents::Array(contents), range: r }
+                }
+                Some(other) => other,
+                None => Hover { contents: HoverContents::Array(vec![MarkedString::String(line)]), range: Some(range) },
+            });
+        }
+        hover
+    }
+
+    fn symbol_hover(data: &AnalysisData, source: &str, offset: usize) -> Option<Hover> {
         let tok_idx = Backend::get_token_index(source, offset);
 
         if let Some(t_idx) = tok_idx {
@@ -1319,6 +1459,91 @@ mod tests {
         }
         // And a query the CLI accepts shows no error.
         assert!(errors("पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् ।").is_empty());
+    }
+
+    #[test]
+    fn test_anusvara_spellings_compile_and_get_a_note_with_quick_fixes() {
+        let query_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("examples/university_bookstore/SAMSQL/01_books_published_after_2010.सं");
+        let src = "पुस्तकेभ्यः शीर्षकं च मूल्यं च आह्रियेतां ।"; // lexicon-allow
+        let diags = Backend::analyze_and_diagnose(src, &query_path).1;
+        assert!(
+            diags.iter().all(|d| d.severity != Some(DiagnosticSeverity::ERROR)),
+            "the anusvāra spelling compiles, so no error: {:?}",
+            diags
+        );
+        let notes: Vec<&Diagnostic> = diags
+            .iter()
+            .filter(|d| d.code == Some(NumberOrString::String("LINT-003".to_string())))
+            .collect();
+        assert_eq!(notes.len(), 3, "{:?}", diags);
+        assert!(notes.iter().all(|d| d.severity == Some(DiagnosticSeverity::INFORMATION)));
+        // The note covers exactly the word as typed: शीर्षकं is UTF-16 columns 12..19. // lexicon-allow
+        assert_eq!(notes[0].range.start, Position { line: 0, character: 12 });
+        assert_eq!(notes[0].range.end, Position { line: 0, character: 19 });
+
+        let uri = Url::parse("file:///tmp/q.सं").unwrap();
+        let actions = Backend::spelling_code_actions(&uri, src, notes[0].range);
+        let titles: Vec<String> = actions
+            .iter()
+            .map(|a| match a {
+                CodeActionOrCommand::CodeAction(c) => c.title.clone(),
+                CodeActionOrCommand::Command(c) => c.title.clone(),
+            })
+            .collect();
+        assert_eq!(titles, ["Use the standard spelling `शीर्षकम्`", "Use the standard spelling in this file (3 words)"]);
+        let CodeActionOrCommand::CodeAction(all) = &actions[1] else { panic!() };
+        let edits = &all.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+        // Applying the file-wide fix gives the standard spelling.
+        let mut fixed = src.to_string();
+        for e in edits.iter().rev() {
+            let (a, b) = (Backend::position_to_offset(src, e.range.start), Backend::position_to_offset(src, e.range.end));
+            fixed.replace_range(a..b, &e.new_text);
+        }
+        assert_eq!(fixed, "पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् ।");
+        assert!(Backend::spelling_code_actions(&uri, &fixed, Range::default()).is_empty());
+    }
+
+    #[test]
+    fn test_missing_virama_is_a_hint_with_a_quick_fix() {
+        let query_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join("examples/university_bookstore/SAMSQL/01_books_published_after_2010.सं");
+        let src = "पुस्तकेभ्यः शीर्षकम आह्रियताम् ।";
+        let diags = Backend::analyze_and_diagnose(src, &query_path).1;
+        let hint = diags
+            .iter()
+            .find(|d| d.code == Some(NumberOrString::String(VIRAMA_HINT_CODE.to_string())))
+            .expect("a virāma hint");
+        assert_eq!(hint.severity, Some(DiagnosticSeverity::HINT));
+        assert_eq!(hint.range.start, Position { line: 0, character: 12 });
+        assert_eq!(hint.range.end, Position { line: 0, character: 19 });
+        // The hint lines of the error text are not shown as errors too.
+        assert!(diags.iter().all(|d| !d.message.starts_with("Hint:")));
+        let uri = Url::parse("file:///tmp/q.सं").unwrap();
+        let actions = Backend::virama_code_actions(&uri, &diags);
+        let [CodeActionOrCommand::CodeAction(fix)] = actions.as_slice() else { panic!("{:?}", actions) };
+        assert_eq!(fix.title, "Write `शीर्षकम्`");
+        // No hint for a word whose virāma form is not an SSQL word.
+        let none = Backend::analyze_and_diagnose("पुस्तकेभ्यः पूरक आह्रियताम् ।", &query_path).1;
+        assert!(none.iter().all(|d| d.code != Some(NumberOrString::String(VIRAMA_HINT_CODE.to_string()))));
+    }
+
+    #[test]
+    fn test_spans_of_respelled_words_end_where_the_typed_word_ends() {
+        // Each token's range must cover what was typed, not the longer
+        // standard spelling (which would run into the next word).
+        let src = "पुस्तकेभ्यः शीर्षकं च मूल्यं च आह्रियेतां ।"; // lexicon-allow
+        let tokens = tokenize(src).unwrap();
+        for (i, t) in tokens.iter().enumerate() {
+            let range = Backend::token_span_to_range_with_tokens(src, &tokens, (i, i + 1)).unwrap();
+            let (a, b) = (Backend::position_to_offset(src, range.start), Backend::position_to_offset(src, range.end));
+            assert_eq!(&src[a..b], &src[t.position..t.position + t.source_len]);
+            assert!(!src[a..b].contains(' '), "token {} ran past its word: {:?}", i, &src[a..b]);
+        }
     }
 
     #[test]

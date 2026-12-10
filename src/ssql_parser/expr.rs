@@ -269,7 +269,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
             };
             
             let pronoun_id = match &connector_opt {
-                Some(Some(Token::Tritiya { text, vachana, pratipadika })) => {
+                Some(Some(Token::Tritiya { text, vachana, pratipadika, .. })) => {
                     Some(crate::ast::Identifier {
                         text: text.clone(),
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Tritiya, *vachana),
@@ -593,8 +593,8 @@ pub(crate) fn parse_window_spec<'a>(
         just(Token::MahattamasyaGen).to(AggFunc::Max),
         just(Token::LaghutamasyaGen).to(AggFunc::Min),
     ));
-    let genitive_column = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+    let genitive_column = any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
             pratipadika,
@@ -752,7 +752,7 @@ pub(crate) fn parse_window_function<'a>(
         .then(choice((
             parse_atom(),
             any().try_map(|tok, span: SimpleSpan| match tok {
-                Token::Dvitiya { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+                Token::Dvitiya { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                     text,
                     vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Dvitiya, vachana, linga: None },
                     pratipadika,
@@ -824,7 +824,7 @@ where
     P: Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone + 'a,
 {
     let genitive_field_access = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
             pratipadika,
@@ -834,8 +834,8 @@ where
         _ => Err(Rich::custom(span, "expected genitive")),
     })
     .then(
-        any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+        any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+            Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
                 pratipadika,
@@ -850,8 +850,8 @@ where
         field: col,
     })
     .or(
-        any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Shashthi { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+        any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+            Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
                 pratipadika,
@@ -899,7 +899,7 @@ where
     ));
 
     let tritiya_ident_arg = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Tritiya { text, vachana, pratipadika } if pratipadika != "इति" => Ok(Expression::Identifier(Identifier {
+        Token::Tritiya { text, vachana, pratipadika, .. } if pratipadika != "इति" => Ok(Expression::Identifier(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
             pratipadika,
@@ -1006,7 +1006,7 @@ enum OperandCase {
 ///    => `INSTR(description, 'ERR')`
 pub(crate) fn parse_locative_substr<'a>() -> impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone + 'a {
     let saptami_col = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Saptami { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Saptami { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
             pratipadika,
@@ -1017,7 +1017,7 @@ pub(crate) fn parse_locative_substr<'a>() -> impl Parser<'a, &'a [Token], Expres
     });
 
     let qualified_saptami = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
             pratipadika,
@@ -1153,7 +1153,7 @@ pub(crate) fn parse_math_expression<'a>(
         parenthesized_expr.clone(),
         parse_field_access(),
         any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Prathama { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+            Token::Prathama { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
                 pratipadika,
@@ -1199,7 +1199,7 @@ pub(crate) fn parse_math_expression<'a>(
     // qualifier keeps this alternative unambiguous with the bare-token
     // fallback.
     let qualified_panchami_source = any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+            Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
                 pratipadika,
@@ -1208,15 +1208,15 @@ pub(crate) fn parse_math_expression<'a>(
             }),
             _ => Err(Rich::custom(span, "expected genitive qualifier")),
         })
-        .then(any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Panchami { text, vachana, pratipadika } => Ok(Identifier {
+        .then(any().map(|t: Token| t.read_as(Vibhakti::Panchami)).try_map(|tok, span: SimpleSpan| match tok {
+            Token::Panchami { text, vachana, pratipadika, .. } => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Panchami, vachana, linga: None },
                 pratipadika,
                 symbol_type: SymbolType::Column,
                 span: Some((span.start(), span.end())),
             }),
-            Token::Shashthi { text, vachana, pratipadika } if genitive_is_also_ablative(&text, vachana) => Ok(Identifier {
+            Token::Shashthi { text, vachana, pratipadika, .. } if genitive_is_also_ablative(&text, vachana) => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Panchami, vachana, linga: None },
                 pratipadika,
@@ -1230,16 +1230,16 @@ pub(crate) fn parse_math_expression<'a>(
             field,
         });
 
-    let bare_panchami_source = any().try_map(|tok, span: SimpleSpan| {
+    let bare_panchami_source = any().map(|t: Token| t.read_as(Vibhakti::Panchami)).try_map(|tok, span: SimpleSpan| {
             match tok {
-                Token::Panchami { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+                Token::Panchami { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                     text,
                     vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Panchami, vachana, linga: None },
                     pratipadika,
                     symbol_type: SymbolType::Column,
                     span: Some((span.start(), span.end())),
                 })),
-                Token::Shashthi { text, vachana, pratipadika } if genitive_is_also_ablative(&text, vachana) => Ok(Expression::Identifier(Identifier {
+                Token::Shashthi { text, vachana, pratipadika, .. } if genitive_is_also_ablative(&text, vachana) => Ok(Expression::Identifier(Identifier {
                     text,
                     vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Panchami, vachana, linga: None },
                     pratipadika,
@@ -1252,7 +1252,7 @@ pub(crate) fn parse_math_expression<'a>(
         });
 
     let qualified_subtrahend = any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+            Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
                 pratipadika,
@@ -1262,14 +1262,14 @@ pub(crate) fn parse_math_expression<'a>(
             _ => Err(Rich::custom(span, "expected genitive qualifier")),
         })
         .then(any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Dvitiya { text, vachana, pratipadika } => Ok(Identifier {
+            Token::Dvitiya { text, vachana, pratipadika, .. } => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Dvitiya, vachana, linga: None },
                 pratipadika,
                 symbol_type: SymbolType::Column,
                 span: Some((span.start(), span.end())),
             }),
-            Token::Prathama { text, vachana, pratipadika } => Ok(Identifier {
+            Token::Prathama { text, vachana, pratipadika, .. } => Ok(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Dvitiya, vachana, linga: None },
                 pratipadika,
@@ -1285,14 +1285,14 @@ pub(crate) fn parse_math_expression<'a>(
 
     let bare_subtrahend = any().try_map(|tok, span: SimpleSpan| {
             match tok {
-                Token::Dvitiya { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+                Token::Dvitiya { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                      text,
                      vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Dvitiya, vachana, linga: None },
                      pratipadika,
                      symbol_type: SymbolType::Column,
                      span: Some((span.start(), span.end())),
                 })),
-                Token::Prathama { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+                Token::Prathama { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                      text,
                      vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Dvitiya, vachana, linga: None },
                      pratipadika,
@@ -1368,8 +1368,8 @@ pub(crate) fn parse_math_expression<'a>(
     // मूल्यस्य लघुतमम् विशोध्य अवशिष्टम्`, `मूल्यस्य योगम् पङ्क्तीनाम् गणनया विभज्य
     // लब्धम्`, optionally over a window.
     let aggregate_window = parse_window_spec(recurse_expr.clone());
-    let genitive_operand = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+    let genitive_operand = any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
             pratipadika,
@@ -1457,14 +1457,14 @@ pub(crate) fn parse_math_expression<'a>(
     // subtrahend; a division as minuend would make the two recurse at one
     // position, so it is not offered.
     let dividend_tok = any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Dvitiya { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+            Token::Dvitiya { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                  text,
                  vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Dvitiya, vachana, linga: None },
                  pratipadika,
                  symbol_type: SymbolType::Column,
                  span: Some((span.start(), span.end())),
             })),
-            Token::Prathama { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+            Token::Prathama { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                  text,
                  vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
                  pratipadika,
@@ -1476,7 +1476,7 @@ pub(crate) fn parse_math_expression<'a>(
         }).boxed();
     let dividend_tok = choice((negated(dividend_tok.clone()), dividend_tok)).boxed();
     let divisor_tok = any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Tritiya { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+            Token::Tritiya { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                  text,
                  vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Tritiya, vachana, linga: None },
                  pratipadika,
@@ -1658,8 +1658,14 @@ pub(crate) fn parse_math_expression<'a>(
         PradayaNamed(Vec<Expression>),
     }
 
+    // Only a word whose own case is the accusative (or a string): a word that
+    // can be a nominative, such as a neuter (`मूल्यम्`) or a function's own
+    // name (`न्यूनीकृतम्`), is read by `prathama_based`, which then tells a
+    // positional call from a named one. Reading it here as well would let
+    // `dvitiya_or_str_pradaya`, tried first, take `न्यूनीकृतम् प्रदाय
+    // मूल्यह्रासः …` as a call of `मूल्यह्रासः` (internal issue 0007).
     let dvitiya_or_str_arg = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Dvitiya { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+        Token::Dvitiya { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
             pratipadika,
@@ -1676,7 +1682,7 @@ pub(crate) fn parse_math_expression<'a>(
     ));
 
     let udf_ident_tok = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Prathama { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Prathama { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
             pratipadika,
@@ -2012,8 +2018,8 @@ pub(crate) fn parse_expr_atom<'a>(
     // A function of several operands whose first is an aggregate or arithmetic
     // result, in the genitive: `मूल्यस्य माध्यस्य २ इत्यनेन सन्निकटनम्` is
     // ROUND(AVG(price), 2).
-    let genitive_column = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+    let genitive_column = any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
             text,
             vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
             pratipadika,
@@ -2211,8 +2217,8 @@ pub(crate) fn parse_expr_atom<'a>(
         genitive_math.then_ignore(genitive_pronoun_parser_mandatory.clone().not().rewind()),
         // Field access ending in Shashthi
         shashthi_obj_parser.then(
-            any().try_map(|tok, span: SimpleSpan| match tok {
-                Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+            any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+                Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
                     text,
                     vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
                     pratipadika,
@@ -2226,8 +2232,8 @@ pub(crate) fn parse_expr_atom<'a>(
             field: fld,
         }),
         // Simple Shashthi identifier (not followed by Prathama or Identifier, which would form a field access)
-        any().try_map(|tok, span: SimpleSpan| match tok {
-            Token::Shashthi { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+        any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+            Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
                 text,
                 vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Shashthi, vachana, linga: None },
                 pratipadika,

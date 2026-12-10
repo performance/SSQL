@@ -365,7 +365,6 @@ impl<'a> AstCodeGen<'a> {
     fn translate_function_name(&self, s_name: &str) -> String {
         let stem = s_name
             .trim_end_matches("म्")
-            .trim_end_matches('ं')
             .trim_end_matches('ः')
             .to_string();
         
@@ -401,7 +400,6 @@ impl<'a> AstCodeGen<'a> {
     fn is_known_function(&self, name: &str) -> bool {
         let stem = name
             .trim_end_matches("म्")
-            .trim_end_matches('ं')
             .trim_end_matches('ः');
         self.schema.functions.contains_key(name)
             || self.schema.functions.contains_key(stem)
@@ -1213,7 +1211,6 @@ impl<'a> AstCodeGen<'a> {
                 let ordered_args_cow: Vec<Expression> = if args.iter().any(|a| matches!(a, Expression::NamedArg { .. })) {
                     let stem = name
                         .trim_end_matches("म्")
-                        .trim_end_matches('ं')
                         .trim_end_matches('ः');
                     if let Some(expected_params) = self
                         .schema
@@ -1228,12 +1225,10 @@ impl<'a> AstCodeGen<'a> {
                                     let p_stem = param
                                         .pratipadika
                                         .trim_end_matches("म्")
-                                        .trim_end_matches('ं')
                                         .trim_end_matches('ः');
                                     let p_text_stem = param
                                         .text
                                         .trim_end_matches("म्")
-                                        .trim_end_matches('ं')
                                         .trim_end_matches('ः');
                                     if p_stem == expected_stem
                                         || p_text_stem == expected_stem

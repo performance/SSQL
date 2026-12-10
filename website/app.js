@@ -14,6 +14,7 @@ import initWasm, {
   compile_ssql_wasm,
   format_ssql_wasm,
   lint_ssql_wasm,
+  standard_spelling_wasm,
   transpile_sql_to_ssql_wasm,
 } from "./pkg/ssql_wasm.js";
 
@@ -1321,7 +1322,25 @@ function highlightSqlSource(sqlText) {
     .join("\n");
 }
 
-function classifyWord(word, tableFormsSet) {
+/** A word in the standard spelling the compiler reads it in (an anusvāra
+ * before a stop is read as that stop's nasal, a final one as म्), so either
+ * spelling highlights the same. Before the WebAssembly module is ready, the
+ * word as it is. */
+function standardSpelling(word) {
+  if (!word.includes("\u0902")) return word;
+  try {
+    return standard_spelling_wasm(word);
+  } catch {
+    return word;
+  }
+}
+
+function severityIcon(severity) {
+  return severity === "error" ? "❌" : severity === "info" ? "ℹ️" : "⚠️";
+}
+
+function classifyWord(typed, tableFormsSet) {
+  const word = standardSpelling(typed);
   if (word === "।") return "hl-danda";
   if (/^[०-९0-9]+(\.[०-९0-9]+)?$/.test(word)) return "hl-num";
   if (VERB_SET.has(word)) return "hl-verb";
@@ -1361,7 +1380,8 @@ function highlightLineWithDiagnostics(lineText, lineNumber, lineDiags, tableForm
     if (lineDiags && lineDiags.length > 0 && !/^\s+$/.test(seg)) {
       for (const d of lineDiags) {
         if (endCol > d.start_col && startCol < d.end_col) {
-          diagCls = d.severity === "error" ? "diag-err-span" : "diag-warn-span";
+          diagCls =
+            d.severity === "error" ? "diag-err-span" : d.severity === "info" ? "diag-info-span" : "diag-warn-span";
           diagTitle = d.message;
           if (d.severity === "error") break;
         }
@@ -1426,9 +1446,16 @@ function renderEditorHighlightAndGutter(textarea, highlightPre, gutterEl, target
     }
 
     const hasErr = lineDiags.some((d) => d.severity === "error");
-    const hasWarn = !hasErr && lineDiags.length > 0;
-    const cls = hasErr ? "gutter-line has-err" : hasWarn ? "gutter-line has-warn" : "gutter-line";
-    const icon = hasErr ? "❌" : hasWarn ? "⚠️" : "";
+    const hasWarn = !hasErr && lineDiags.some((d) => d.severity === "warning");
+    const hasInfo = !hasErr && !hasWarn && lineDiags.length > 0;
+    const cls = hasErr
+      ? "gutter-line has-err"
+      : hasWarn
+        ? "gutter-line has-warn"
+        : hasInfo
+          ? "gutter-line has-info"
+          : "gutter-line";
+    const icon = hasErr ? "❌" : hasWarn ? "⚠️" : hasInfo ? "ℹ️" : "";
     const tooltip = lineDiags.map((d) => `[${d.code}] ${d.message}`).join(" | ");
     const titleAttr = tooltip ? ` title="${escapeHtml(tooltip).replace(/"/g, "&quot;")}"` : "";
     gutterHtml += `<div class="${cls}" data-line="${lineNum}"${titleAttr}><span>${icon}</span><span>${lineNum}</span></div>`;
@@ -1537,7 +1564,7 @@ function updateCursorHoverHelp() {
 
   if (lineDiags.length > 0) {
     const d = lineDiags[0];
-    html += ` <span class="hover-pill err">${d.severity === "error" ? "❌" : "⚠️"} ${escapeHtml(d.code)}: ${escapeHtml(d.message)}</span>`;
+    html += ` <span class="hover-pill err">${severityIcon(d.severity)} ${escapeHtml(d.code)}: ${escapeHtml(d.message)}</span>`;
   }
 
   hoverBarContent.innerHTML = html;
@@ -1913,11 +1940,12 @@ function renderDiagnostics(diagnostics) {
 
   list.forEach((d) => {
     const div = document.createElement("div");
-    div.className = d.severity === "error" ? "diag-item diag-error" : "diag-item diag-lint";
+    div.className =
+      d.severity === "error" ? "diag-item diag-error" : d.severity === "info" ? "diag-item diag-info" : "diag-item diag-lint";
     div.style.cursor = "pointer";
     div.innerHTML = `
       <div class="diag-header">
-        <span>${d.severity === "error" ? "❌" : "⚠️"} ${escapeHtml(d.code)} (${escapeHtml(d.target)}.सं)</span>
+        <span>${severityIcon(d.severity)} ${escapeHtml(d.code)} (${escapeHtml(d.target)}.सं)</span>
         <span>Line ${d.line}, Col ${d.start_col}</span>
       </div>
       <div>${escapeHtml(d.message)}</div>

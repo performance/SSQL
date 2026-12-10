@@ -42,8 +42,10 @@ fn quoted_words(text: &str) -> BTreeSet<String> {
 }
 
 fn in_vocabulary(word: &str, vocab: &BTreeSet<&str>) -> bool {
-    // The lexer splits a frame bound `…पर्यन्तम्` into its two words.
-    vocab.contains(word)
+    // The lexer reads an anusvāra spelling as the standard one (issue 0002),
+    // and splits a frame bound `…पर्यन्तम्` into its two words.
+    let word = ssql_compiler::lexicon::standard_spelling(word);
+    vocab.contains(word.as_ref())
         || word.strip_suffix("पर्यन्तम्").map_or(false, |base| vocab.contains(base))
 }
 
@@ -118,7 +120,9 @@ fn editor_words_are_ssql_words() {
         .collect();
     problems.extend(check("editors/vscode/src/extension.ts", &tokens, &vocab));
 
-    let grammar = read("editors/vscode/syntaxes/ssql.tmLanguage.json");
+    // The grammar writes the anusvāra of a spelling variant as the regex
+    // escape `\x{0902}` (sync_editor_vocabulary.py).
+    let grammar = read("editors/vscode/syntaxes/ssql.tmLanguage.json").replace("\\\\x{0902}", "\u{0902}");
     let highlighted: BTreeSet<String> = grammar
         .split("\"match\":")
         .skip(1)

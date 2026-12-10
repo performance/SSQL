@@ -39,6 +39,28 @@ pub struct LintItem {
     pub line: usize,
     pub message: String,
     pub suggestion: String,
+    /// "warning", or "info" for a note (another spelling the compiler reads
+    /// the same).
+    pub severity: String,
+    /// Byte range of the word the item is about, when it is about one word.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub span: Option<(usize, usize)>,
+}
+
+impl From<ssql_compiler::linter::LintDiagnostic> for LintItem {
+    fn from(d: ssql_compiler::linter::LintDiagnostic) -> Self {
+        LintItem {
+            code: d.code.to_string(),
+            line: d.line,
+            message: d.message,
+            suggestion: d.suggestion,
+            severity: match d.severity {
+                ssql_compiler::linter::LintSeverity::Warning => "warning".to_string(),
+                ssql_compiler::linter::LintSeverity::Note => "info".to_string(),
+            },
+            span: d.span,
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -47,7 +69,7 @@ pub struct StructuredDiagnostic {
     pub line: usize,    // 1-based line number
     pub start_col: usize, // 1-based UTF-16 column (inclusive)
     pub end_col: usize,   // 1-based UTF-16 column (exclusive)
-    pub severity: String, // "error" | "warning"
+    pub severity: String, // "error" | "warning" | "info"
     pub code: String,
     pub message: String,
     pub suggestion: Option<String>,
@@ -256,7 +278,7 @@ fn build_error_diagnostic(
             let end_tok = &tokens[clamped_end - 1];
             let (line, start_col) = offset_to_line_col_1based(source, start_tok.position);
             let (_, end_col) =
-                offset_to_line_col_1based(source, end_tok.position + end_tok.text.len());
+                offset_to_line_col_1based(source, end_tok.position + end_tok.source_len);
             return StructuredDiagnostic {
                 target: target.to_string(),
                 line,
@@ -298,7 +320,7 @@ fn build_error_diagnostic(
     for needle in quoted.iter().rev() {
         if let Some(tok) = tokens.iter().find(|t| &t.text == needle) {
             let (line, start_col) = offset_to_line_col_1based(source, tok.position);
-            let (_, end_col) = offset_to_line_col_1based(source, tok.position + tok.text.len());
+            let (_, end_col) = offset_to_line_col_1based(source, tok.position + tok.source_len);
             return StructuredDiagnostic {
                 target: target.to_string(),
                 line,
@@ -761,19 +783,6 @@ fn build_lint_diagnostics(target: &str, source: &str, lint_items: &[LintItem]) -
                 start_col = prefix_utf16 + 1;
                 end_col = start_col + 1;
             }
-        } else if item.code == "LINT-003" {
-            // Extract word from message: "Word-final anusvāra in '<word>'..."
-            if let Some(q1) = item.message.find('\'') {
-                if let Some(q2_rel) = item.message[q1 + 1..].find('\'') {
-                    let word = &item.message[q1 + 1..q1 + 1 + q2_rel];
-                    if let Some(byte_idx) = line_str.find(word) {
-                        let prefix_utf16: usize = line_str[..byte_idx].chars().map(|c| c.len_utf16()).sum();
-                        let word_utf16: usize = word.chars().map(|c| c.len_utf16()).sum();
-                        start_col = prefix_utf16 + 1;
-                        end_col = start_col + word_utf16.max(1);
-                    }
-                }
-            }
         } else if item.code == "SSQL-L003" {
             if let Some(byte_idx) = line_str.find(';') {
                 let prefix_utf16: usize = line_str[..byte_idx].chars().map(|c| c.len_utf16()).sum();
@@ -782,12 +791,21 @@ fn build_lint_diagnostics(target: &str, source: &str, lint_items: &[LintItem]) -
             }
         }
 
+        let mut line = item.line.max(1);
+        if let Some((start, end)) = item.span {
+            let (l, sc) = offset_to_line_col_1based(source, start);
+            let (_, ec) = offset_to_line_col_1based(source, end);
+            line = l;
+            start_col = sc;
+            end_col = ec.max(sc + 1);
+        }
+
         out.push(StructuredDiagnostic {
             target: target.to_string(),
-            line: item.line.max(1),
+            line,
             start_col,
             end_col,
-            severity: "warning".to_string(),
+            severity: item.severity.clone(),
             code: item.code.clone(),
             message: item.message.clone(),
             suggestion: Some(item.suggestion.clone()),
@@ -964,7 +982,7 @@ fn build_token_breakdowns(
 
         let (line, start_col, end_col) = if let Some(lt) = ltok {
             let (l, sc) = offset_to_line_col_1based(source, lt.position);
-            let (_, ec) = offset_to_line_col_1based(source, lt.position + lt.text.len());
+            let (_, ec) = offset_to_line_col_1based(source, lt.position + lt.source_len);
             (l, sc, ec.max(sc + 1))
         } else {
             (1, 1, 2)
@@ -1242,16 +1260,7 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
 
     let mut lint_warnings: Vec<LintItem> = ssql_compiler::linter::lint_ssql_source(source)
         .into_iter()
-        .filter(|d| {
-            !(d.code == "LINT-003"
-                && (d.suggestion.ends_with("नाम्") || d.suggestion.ends_with("णाम्")))
-        })
-        .map(|d| LintItem {
-            code: d.code.to_string(),
-            line: d.line,
-            message: d.message,
-            suggestion: d.suggestion,
-        })
+        .map(LintItem::from)
         .collect();
     let mut diagnostics = build_lint_diagnostics("query", source, &lint_warnings);
 
@@ -1331,6 +1340,8 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                     line: 1,
                     message: "This UPDATE changes every row in the table ('सर्वत्र', everywhere).".to_string(),
                     suggestion: "Replace 'सर्वत्र' with an 'इति नियमेन' filter to change only some rows.".to_string(),
+                    severity: "warning".to_string(),
+                    span: None,
                 };
                 let extra = build_lint_diagnostics("query", source, std::slice::from_ref(&item));
                 lint_warnings.push(item);
@@ -1536,21 +1547,20 @@ pub fn format_ssql_wasm(source: &str) -> String {
 }
 
 /// Run the SSQL style and linguistic purity linter (`--lint`) and return JSON diagnostics.
+/// A word in the standard spelling of its nasals (`संख्या` → `सङ्ख्या`, <!-- lexicon-allow -->
+/// `शीर्षकं` → `शीर्षकम्`): the spelling the compiler reads, and the one it <!-- lexicon-allow -->
+/// uses for names it reports, such as `parameters`.
+#[wasm_bindgen]
+pub fn standard_spelling_wasm(word: &str) -> String {
+    ssql_compiler::lexicon::standard_spelling(word).into_owned()
+}
+
 #[wasm_bindgen]
 pub fn lint_ssql_wasm(source: &str) -> String {
     let cleaned = source;
     let items: Vec<LintItem> = ssql_compiler::linter::lint_ssql_source(cleaned)
         .into_iter()
-        .filter(|d| {
-            !(d.code == "LINT-003"
-                && (d.suggestion.ends_with("नाम्") || d.suggestion.ends_with("णाम्")))
-        })
-        .map(|d| LintItem {
-            code: d.code.to_string(),
-            line: d.line,
-            message: d.message,
-            suggestion: d.suggestion,
-        })
+        .map(LintItem::from)
         .collect();
     serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
 }
@@ -1646,6 +1656,54 @@ mod tests {
         assert_eq!(failed["ok"], false);
         assert_eq!(failed["parameters"], serde_json::json!([]));
         assert_eq!(failed["parameter_types"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn test_anusvara_spellings_compile_with_notes_on_the_typed_words() {
+        let schema = r#"
+पुस्तकानि इति पटलम् "books" इति आख्या पुस्तक इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत्र
+    प्राथमिकी क्रमिका सङ्ख्या इति पूर्णाङ्कः "id" इति आख्या सङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् च
+    शीर्षकम् इति वाक्यम् "title" इति आख्या शीर्षक इति नपुंसकलिङ्गम् एकवचनम् च
+    मूल्यम् इति वास्तविकः "price" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+  इति पटलम् ।
+"#;
+        let standard = "नवसङ्ख्या इति बाह्या सञ्ज्ञा ।\nपुस्तकेभ्यः सङ्ख्या नवसङ्ख्या इत्यनया समा अस्ति इति नियमेन शीर्षकम् च मूल्यम् च आह्रियेताम् ।";
+        let typed = "नवसंख्या इति बाह्या संज्ञा ।\nपुस्तकेभ्यः संख्या नवसंख्या इत्यनया समा अस्ति इति नियमेन शीर्षकं च मूल्यं च आह्रियेतां ।"; // lexicon-allow
+        for dialect in ["sqlite", "postgres"] {
+            let a: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(standard, schema, dialect)).unwrap();
+            let b: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(typed, schema, dialect)).unwrap();
+            assert_eq!(b["ok"], true, "{}", b);
+            assert_eq!(a["sql"], b["sql"]);
+            // Names are reported in the standard spelling.
+            assert_eq!(b["parameters"], serde_json::json!([["नवसङ्ख्या"]]));
+        }
+        let b: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(typed, schema, "sqlite")).unwrap();
+        let notes: Vec<&serde_json::Value> = b["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["code"] == "LINT-003")
+            .collect();
+        assert_eq!(notes.len(), 7, "{}", b["diagnostics"]);
+        assert!(notes.iter().all(|d| d["severity"] == "info"));
+        // Each note covers exactly the word as typed (1-based UTF-16 columns).
+        let lines: Vec<&str> = typed.lines().collect();
+        for d in &notes {
+            let line: Vec<u16> = lines[d["line"].as_u64().unwrap() as usize - 1].encode_utf16().collect();
+            let (sc, ec) = (d["start_col"].as_u64().unwrap() as usize, d["end_col"].as_u64().unwrap() as usize);
+            let word = String::from_utf16(&line[sc - 1..ec - 1]).unwrap();
+            assert!(word.ends_with('\u{0902}') || word.contains("\u{0902}"), "{:?} is not an anusvāra word", word);
+            assert!(!word.contains(' '));
+        }
+        assert_eq!(standard_spelling_wasm("संख्या"), "सङ्ख्या"); // lexicon-allow
+        assert_eq!(standard_spelling_wasm("सङ्ख्या"), "सङ्ख्या");
+        // Error positions point into the typed text, without panicking.
+        let bad = "पुस्तकेभ्यः शीर्षकं च मूल्यं च आह्रियेतां , ।"; // lexicon-allow
+        let e: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(bad, schema, "sqlite")).unwrap();
+        assert_eq!(e["ok"], false);
+        let err = e["diagnostics"].as_array().unwrap().iter().find(|d| d["severity"] == "error").unwrap();
+        let comma_col = bad.split(',').next().unwrap().encode_utf16().count() + 1;
+        assert_eq!(err["start_col"].as_u64().unwrap() as usize, comma_col, "{}", err);
     }
 
     #[test]

@@ -68,17 +68,19 @@ enum Commands {
     },
     /// Print every case form of a stem, as the morphology engine declines
     /// it (`decline नामन् नपुंसकलिङ्गम् एकवचनम्`): the forms a declaration of
-    /// that stem, gender and number accepts.
+    /// that stem, gender and number accepts, and the vocative. Without a
+    /// number, all three numbers: 24 forms.
     Decline {
         stem: String,
         gender: String,
-        number: String,
+        number: Option<String>,
     },
     /// Print every fixed SSQL word (keywords, spelled words, built-in
     /// function names) as a JSON array; the editors' word lists come from it.
     Vocabulary,
-    /// Print the lexer's tokens of a file as JSON (`[{"text", "position"}]`,
-    /// `position` the byte offset error messages report).
+    /// Print the lexer's tokens of a file as JSON (`[{"text", "position",
+    /// "source_len"}]`): `text` in the standard spelling, `position` the byte
+    /// offset error messages report, `source_len` the token's length as typed.
     Tokens {
         input: PathBuf,
     },
@@ -120,11 +122,18 @@ fn main() -> Result<()> {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("--lint requires an input .सं file"))?;
         let diags = ssql_compiler::linter::lint_ssql_file(input)?;
-        if diags.is_empty() {
+        use ssql_compiler::linter::LintSeverity;
+        // Notes (another spelling the compiler accepts) are information
+        // only: they are shown, and do not make the lint fail.
+        for d in diags.iter().filter(|d| d.severity == LintSeverity::Note) {
+            println!("ℹ️  {}", d);
+        }
+        let warnings: Vec<_> = diags.iter().filter(|d| d.severity == LintSeverity::Warning).collect();
+        if warnings.is_empty() {
             println!("✅ No style or purity lint issues in {}", input.display());
             return Ok(());
         } else {
-            for d in &diags {
+            for d in &warnings {
                 eprintln!("⚠️  {}", d);
             }
             std::process::exit(1);
@@ -145,22 +154,40 @@ fn main() -> Result<()> {
                     "नपुंसकलिङ्गम्" => Linga::Neuter,
                     other => anyhow::bail!("unknown gender `{}` (पुंलिङ्गम् / स्त्रीलिङ्गम् / नपुंसकलिङ्गम्)", other),
                 };
-                let number = match number.as_str() {
-                    "एकवचनम्" => Vachana::Eka,
-                    "द्विवचनम्" => Vachana::Dvi,
-                    "बहुवचनम्" => Vachana::Bahu,
-                    other => anyhow::bail!("unknown number `{}` (एकवचनम् / द्विवचनम् / बहुवचनम्)", other),
+                let numbers = match number.as_deref() {
+                    None => vec![Vachana::Eka, Vachana::Dvi, Vachana::Bahu],
+                    Some("एकवचनम्") => vec![Vachana::Eka],
+                    Some("द्विवचनम्") => vec![Vachana::Dvi],
+                    Some("बहुवचनम्") => vec![Vachana::Bahu],
+                    Some(other) => anyhow::bail!("unknown number `{}` (एकवचनम् / द्विवचनम् / बहुवचनम्)", other),
                 };
-                let table = ssql_compiler::morphology::MorphologyEngine::new()?.decline_with_gender(stem, gender, number)?;
+                // The stem is read as the lexer reads every word (`संख्या` as  // lexicon-allow
+                // `सङ्ख्या`), so either spelling gives the same forms.
+                let stem = ssql_compiler::lexicon::standard_spelling(stem);
+                let mut engine = ssql_compiler::morphology::MorphologyEngine::new()?;
                 let order = [
                     (Vibhakti::Prathama, "prathama"), (Vibhakti::Dvitiya, "dvitiya"), (Vibhakti::Tritiya, "tritiya"),
                     (Vibhakti::Chaturthi, "chaturthi"), (Vibhakti::Panchami, "panchami"), (Vibhakti::Shashthi, "shashthi"),
                     (Vibhakti::Saptami, "saptami"),
                 ];
-                let forms: Vec<String> = order.iter()
-                    .filter_map(|(v, name)| table.forms.get(v).map(|f| format!("\"{}\": \"{}\"", name, f)))
-                    .collect();
-                println!("{{{}}}", forms.join(", "));
+                let mut tables = Vec::new();
+                for n in &numbers {
+                    let table = engine.decline_with_gender(&stem, gender, *n)?;
+                    let mut forms: Vec<String> = order.iter()
+                        .filter_map(|(v, name)| table.forms.get(v).map(|f| format!("\"{}\": \"{}\"", name, f)))
+                        .collect();
+                    forms.push(format!("\"sambodhana\": \"{}\"", table.sambodhana));
+                    tables.push((n, format!("{{{}}}", forms.join(", "))));
+                }
+                if number.is_some() {
+                    println!("{}", tables[0].1);
+                } else {
+                    let all: Vec<String> = tables.iter().map(|(n, t)| {
+                        let key = match n { Vachana::Eka => "eka", Vachana::Dvi => "dvi", Vachana::Bahu => "bahu" };
+                        format!("\"{}\": {}", key, t)
+                    }).collect();
+                    println!("{{{}}}", all.join(", "));
+                }
                 return Ok(());
             }
             Commands::Vocabulary => {
@@ -171,7 +198,7 @@ fn main() -> Result<()> {
                 let source = std::fs::read_to_string(input)?;
                 let tokens: Vec<serde_json::Value> = ssql_compiler::lexer::tokenize(&source)?
                     .into_iter()
-                    .map(|t| serde_json::json!({"text": t.text, "position": t.position}))
+                    .map(|t| serde_json::json!({"text": t.text, "position": t.position, "source_len": t.source_len}))
                     .collect();
                 println!("{}", serde_json::Value::Array(tokens));
                 return Ok(());

@@ -7,17 +7,17 @@ use crate::types::Vachana;
         // Tokems from debug output
         // [Panchami, Prathama, Number, Ityasmat, Adhikam, Asti, Iti, Niyamena, Prathama, Cha, Prathama, Cha, FetchVerb, Purnadanda]
         let tokens = vec![
-            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तक".into() },
-            Token::Prathama { text: "प्रकाशनवर्षम्".into(), vachana: Vachana::Eka, pratipadika: "प्रकाशनवर्ष".into() },
+            Token::Panchami { text: "पुस्तकेभ्यः".into(), vachana: Vachana::Bahu, pratipadika: "पुस्तक".into(), readings: crate::ssql_parser::token::Readings::NONE  },
+            Token::Prathama { text: "प्रकाशनवर्षम्".into(), vachana: Vachana::Eka, pratipadika: "प्रकाशनवर्ष".into(), readings: crate::ssql_parser::token::Readings::NONE  },
             Token::Number("२०१०".into()),
             Token::Ityasmat("इत्यस्मात्".to_string()),
             Token::Adhikam("अधिकम्".to_string()),
             Token::Asti,
             Token::Iti,
             Token::Niyamena,
-            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षक".into() },
+            Token::Prathama { text: "शीर्षकम्".into(), vachana: Vachana::Eka, pratipadika: "शीर्षक".into(), readings: crate::ssql_parser::token::Readings::NONE  },
             Token::Cha,
-            Token::Prathama { text: "प्रकाशनवर्षम्".into(), vachana: Vachana::Eka, pratipadika: "प्रकाशनवर्ष".into() },
+            Token::Prathama { text: "प्रकाशनवर्षम्".into(), vachana: Vachana::Eka, pratipadika: "प्रकाशनवर्ष".into(), readings: crate::ssql_parser::token::Readings::NONE  },
             Token::Cha,
             Token::FetchVerb("आह्रियताम्".to_string()),
             Token::Purnadanda,

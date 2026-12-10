@@ -24,8 +24,8 @@ pub(crate) fn parse_identifier_expr<'a>() -> impl Parser<'a, &'a [Token], Expres
     // standalone column reference in genitive surface form (e.g., a window
     // ORDER BY operand like "दिनाङ्कस्य अनुसारम्"), mirroring `shashthi_expr`
     // alt2 with `SymbolType::Column`.
-    let shashthi_restricted = any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+    let shashthi_restricted = any().map(|t: Token| t.read_as(Vibhakti::Shashthi)).try_map(|tok, span: SimpleSpan| match tok {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Shashthi,
@@ -50,7 +50,7 @@ pub(crate) fn parse_identifier_expr<'a>() -> impl Parser<'a, &'a [Token], Expres
 
     let other_idents = any().try_map(|tok, span: SimpleSpan| {
         match tok {
-        Token::Prathama { text, vachana, pratipadika } => Ok(Expression::Identifier(Identifier {
+        Token::Prathama { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Prathama,
@@ -214,7 +214,7 @@ pub(crate) fn table_qualifier<'a>() -> impl Parser<'a, &'a [Token], Identifier, 
             span,
             format!("`{}`: a column's table is named in the genitive singular (`पुस्तकस्य शीर्षकम्`, not `पुस्तकानाम् शीर्षकम्`)", text),
         )),
-        Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Shashthi,
@@ -231,7 +231,7 @@ pub(crate) fn table_qualifier<'a>() -> impl Parser<'a, &'a [Token], Identifier, 
         // singular ablative (-आत्) is never a genitive: accepting it let
         // `आपणेभ्यः नाम` ("from-the-stores name") pass as a field access, which
         // swallowed `यत् <query> इति` subqueries containing their own इति.
-        Token::Panchami { text, vachana: vachana @ crate::types::Vachana::Eka, pratipadika } if !text.ends_with("ात्") => Ok(Identifier {
+        Token::Panchami { text, vachana: vachana @ crate::types::Vachana::Eka, pratipadika, .. } if !text.ends_with("ात्") => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Shashthi, // Treat as Shashthi for access
@@ -279,7 +279,7 @@ pub(crate) fn parse_type<'a>() -> impl Parser<'a, &'a [Token], DataType, extra::
 /// Parse a प्रथमा (nominative) identifier token into an `Identifier`.
 pub(crate) fn parse_identifier<'a>() -> impl Parser<'a, &'a [Token], Identifier, extra::Err<Rich<'a, Token>>> + Clone {
     any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Prathama { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Prathama { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Prathama,
@@ -293,7 +293,7 @@ pub(crate) fn parse_identifier<'a>() -> impl Parser<'a, &'a [Token], Identifier,
         // The field keeps its own case (a locative in INSERT/UPDATE, a
         // genitive under आधारेण/अनुसारम्) so the rules that govern it can
         // check it; resolution goes by the stem.
-        Token::Saptami { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Saptami { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Saptami,
@@ -315,7 +315,7 @@ pub(crate) fn parse_identifier<'a>() -> impl Parser<'a, &'a [Token], Identifier,
             symbol_type: SymbolType::Column,
             span: Some((span.start(), span.end())),
         }),
-         Token::Shashthi { text, vachana, pratipadika } => Ok(Identifier {
+         Token::Shashthi { text, vachana, pratipadika, .. } => Ok(Identifier {
              text: text.clone(),
              vibhakti_form: VibhaktiForm {
                  vibhakti: Vibhakti::Shashthi,
@@ -443,7 +443,7 @@ pub(crate) fn parse_any_identifier<'a>() -> impl Parser<'a, &'a [Token], Identif
 
 pub(crate) fn parse_identifier_prathama<'a>() -> impl Parser<'a, &'a [Token], Identifier, extra::Err<Rich<'a, Token>>> + Clone {
     any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Prathama { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Prathama { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Prathama,

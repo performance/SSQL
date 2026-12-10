@@ -63,7 +63,6 @@ export function format_ssql_wasm(source) {
 }
 
 /**
- * Run the SSQL style and linguistic purity linter (`--lint`) and return JSON diagnostics.
  * @param {string} source
  * @returns {string}
  */
@@ -75,6 +74,33 @@ export function lint_ssql_wasm(source) {
         const ptr0 = passStringToWasm0(source, wasm.__wbindgen_export, wasm.__wbindgen_export2);
         const len0 = WASM_VECTOR_LEN;
         wasm.lint_ssql_wasm(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export3(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * Run the SSQL style and linguistic purity linter (`--lint`) and return JSON diagnostics.
+ * A word in the standard spelling of its nasals (`संख्या` → `सङ्ख्या`, <!-- lexicon-allow -->
+ * `शीर्षकं` → `शीर्षकम्`): the spelling the compiler reads, and the one it <!-- lexicon-allow -->
+ * uses for names it reports, such as `parameters`.
+ * @param {string} word
+ * @returns {string}
+ */
+export function standard_spelling_wasm(word) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(word, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.standard_spelling_wasm(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         deferred2_0 = r0;

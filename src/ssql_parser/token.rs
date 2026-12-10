@@ -6,6 +6,51 @@
 use crate::annotator::{LexerToken, TokenType};
 use crate::types::{Vachana, Vibhakti, Padam};
 
+/// Every (case, number) a declared name's form can be. `ग्रन्थाभ्याम्` is the
+/// instrumental, dative and ablative dual; `नाम्नः` the ablative and genitive
+/// singular. The token's own variant is one of them, chosen by a fixed order
+/// (locative, genitive, ablative, nominative, then the first). A word the
+/// schema does not know has no readings and is only its own variant.
+///
+/// A parser slot whose case that order can hide maps its token through
+/// `Token::read_as`, so the reading is not lost (internal issue 0007):
+/// - the joined table, instrumental: the dual `-भ्याम्` is also the ablative;
+/// - a column's ablative: for every stem but अ it is also the genitive
+///   singular (`नाम्नः`);
+/// - a column's genitive: the plural can also be the locative singular
+///   (`ग्रामण्याम्`), and a dual table's `-योः` is genitive and locative.
+///
+/// No other slot re-reads its token. The order hides nothing from them, and
+/// a widened slot that a choice tries first can take a word a later
+/// alternative reads correctly: as an accusative argument, a function's own
+/// name (`न्यूनीकृतम् प्रदाय …`) became the argument of its parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Readings(u32);
+
+impl Readings {
+    pub const NONE: Readings = Readings(0);
+
+    fn bit(vibhakti: Vibhakti, vachana: Vachana) -> u32 {
+        1 << (vibhakti as u32 * 3 + vachana as u32)
+    }
+
+    pub fn insert(&mut self, vibhakti: Vibhakti, vachana: Vachana) {
+        self.0 |= Self::bit(vibhakti, vachana);
+    }
+
+    pub fn contains(self, vibhakti: Vibhakti, vachana: Vachana) -> bool {
+        self.0 & Self::bit(vibhakti, vachana) != 0
+    }
+
+    /// The number of this word's reading in `vibhakti`, if it has one,
+    /// preferring `prefer`.
+    pub fn number_in(self, vibhakti: Vibhakti, prefer: Vachana) -> Option<Vachana> {
+        std::iter::once(prefer)
+            .chain([Vachana::Eka, Vachana::Dvi, Vachana::Bahu])
+            .find(|&n| self.contains(vibhakti, n))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Token {
     // --- Leaf tokens ---
@@ -263,19 +308,19 @@ pub enum Token {
 
     // --- Enriched identifiers with vibhakti ---
     /// Prathama (nominative) - subjects, columns
-    Prathama { text: String, vachana: Vachana, pratipadika: String },
+    Prathama { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     /// Dvitiya (accusative) - objects
-    Dvitiya { text: String, vachana: Vachana, pratipadika: String },
+    Dvitiya { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     /// Tritiya (instrumental) - by/with
-    Tritiya { text: String, vachana: Vachana, pratipadika: String },
+    Tritiya { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     /// Chaturthi (dative) - to/for
-    Chaturthi { text: String, vachana: Vachana, pratipadika: String },
+    Chaturthi { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     /// Panchami (ablative) - FROM
-    Panchami { text: String, vachana: Vachana, pratipadika: String },
+    Panchami { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     /// Shashthi (genitive) - of/belonging to
-    Shashthi { text: String, vachana: Vachana, pratipadika: String },
+    Shashthi { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     /// Saptami (locative) - in/on
-    Saptami { text: String, vachana: Vachana, pratipadika: String },
+    Saptami { text: String, vachana: Vachana, pratipadika: String, readings: Readings },
     
     // --- Special ---
     Eof,
@@ -605,6 +650,42 @@ pub fn convert_tokens(lexer_tokens: Vec<LexerToken>) -> Vec<Token> {
     }).collect()
 }
 
+impl Token {
+    /// The case token for `vibhakti`.
+    pub fn case_word(vibhakti: Vibhakti, text: String, vachana: Vachana, pratipadika: String, readings: Readings) -> Token {
+        match vibhakti {
+            Vibhakti::Prathama => Token::Prathama { text, vachana, pratipadika, readings },
+            Vibhakti::Dvitiya => Token::Dvitiya { text, vachana, pratipadika, readings },
+            Vibhakti::Tritiya => Token::Tritiya { text, vachana, pratipadika, readings },
+            Vibhakti::Chaturthi => Token::Chaturthi { text, vachana, pratipadika, readings },
+            Vibhakti::Panchami => Token::Panchami { text, vachana, pratipadika, readings },
+            Vibhakti::Shashthi => Token::Shashthi { text, vachana, pratipadika, readings },
+            Vibhakti::Saptami => Token::Saptami { text, vachana, pratipadika, readings },
+        }
+    }
+
+    /// This word read as `vibhakti`, when that is one of its readings;
+    /// otherwise the token unchanged. A slot that takes one case maps its
+    /// token through this before matching, so `ग्रन्थाभ्याम्` (an ablative by
+    /// the fixed order) fills the instrumental slot before `सह`.
+    pub fn read_as(self, vibhakti: Vibhakti) -> Token {
+        let (own, text, vachana, pratipadika, readings) = match self {
+            Token::Prathama { text, vachana, pratipadika, readings } => (Vibhakti::Prathama, text, vachana, pratipadika, readings),
+            Token::Dvitiya { text, vachana, pratipadika, readings } => (Vibhakti::Dvitiya, text, vachana, pratipadika, readings),
+            Token::Tritiya { text, vachana, pratipadika, readings } => (Vibhakti::Tritiya, text, vachana, pratipadika, readings),
+            Token::Chaturthi { text, vachana, pratipadika, readings } => (Vibhakti::Chaturthi, text, vachana, pratipadika, readings),
+            Token::Panchami { text, vachana, pratipadika, readings } => (Vibhakti::Panchami, text, vachana, pratipadika, readings),
+            Token::Shashthi { text, vachana, pratipadika, readings } => (Vibhakti::Shashthi, text, vachana, pratipadika, readings),
+            Token::Saptami { text, vachana, pratipadika, readings } => (Vibhakti::Saptami, text, vachana, pratipadika, readings),
+            other => return other,
+        };
+        match readings.number_in(vibhakti, vachana) {
+            Some(number) if own != vibhakti => Token::case_word(vibhakti, text, number, pratipadika, readings),
+            _ => Token::case_word(own, text, vachana, pratipadika, readings),
+        }
+    }
+}
+
 /// Convert enriched Vibhakti tokens to Parser tokens
 
 pub fn convert_vibhakti_tokens(vibhakti_tokens: Vec<crate::types::VibhaktiToken>) -> Vec<Token> {
@@ -649,43 +730,11 @@ pub fn convert_vibhakti_tokens(vibhakti_tokens: Vec<crate::types::VibhaktiToken>
                 .or_else(|| vt.possible_forms.first());
 
             if let Some(form) = best_form {
-                match form.vibhakti {
-                    Vibhakti::Prathama => Token::Prathama { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
-                    Vibhakti::Dvitiya => Token::Dvitiya { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
-                    Vibhakti::Tritiya => Token::Tritiya { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
-                    Vibhakti::Chaturthi => Token::Chaturthi { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
-                    Vibhakti::Panchami => Token::Panchami { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
-                    Vibhakti::Shashthi => Token::Shashthi { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
-                    Vibhakti::Saptami => Token::Saptami { 
-                        text: text.to_string(), 
-                        vachana: form.vachana, 
-                        pratipadika: vt.pratipadika.clone().unwrap_or(text.to_string()) 
-                    },
+                let mut readings = Readings::NONE;
+                for f in &vt.possible_forms {
+                    readings.insert(f.vibhakti, f.vachana);
                 }
+                Token::case_word(form.vibhakti, text.to_string(), form.vachana, vt.pratipadika.clone().unwrap_or(text.to_string()), readings)
             } else if introduced.contains(text) {
                 // A name the source itself introduces is a nominative noun
                 // wherever it appears; its ending says nothing about case
@@ -1277,12 +1326,12 @@ pub(crate) fn classify_identifier(text: &str) -> Token {
         "इत्यनेन" | "इत्यनया" => Token::Tritiya {
             text: text.to_string(),
             vachana: Vachana::Eka,
-            pratipadika: "इति".to_string(),
+            pratipadika: "इति".to_string(), readings: Readings::NONE
         },
         "इत्येभिः" | "इत्याभिः" => Token::Tritiya {
             text: text.to_string(),
             vachana: Vachana::Bahu,
-            pratipadika: "इति".to_string(),
+            pratipadika: "इति".to_string(), readings: Readings::NONE
         },
 
         // CASE
@@ -1308,28 +1357,28 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
          return Token::Panchami { 
             text: text.to_string(), 
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("ात्").to_string()
+            pratipadika: text.trim_end_matches("ात्").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("एभ्यः") {
          return Token::Panchami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("एभ्यः").to_string()
+            pratipadika: text.trim_end_matches("एभ्यः").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("ेभ्यः") {
          return Token::Panchami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("ेभ्यः").to_string()
+            pratipadika: text.trim_end_matches("ेभ्यः").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("भ्यः") {
          return Token::Panchami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("भ्यः").to_string()
+            pratipadika: text.trim_end_matches("भ्यः").to_string(), readings: Readings::NONE
         };
     }
 
@@ -1338,28 +1387,28 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Tritiya {
             text: text.to_string(),
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("एन").to_string()
+            pratipadika: text.trim_end_matches("एन").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("ेन") {
         return Token::Tritiya {
              text: text.to_string(),
              vachana: Vachana::Eka,
-             pratipadika: text.trim_end_matches("ेन").to_string()
+             pratipadika: text.trim_end_matches("ेन").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("एण") {
         return Token::Tritiya {
             text: text.to_string(),
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("एण").to_string()
+            pratipadika: text.trim_end_matches("एण").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("ेण") {
         return Token::Tritiya {
              text: text.to_string(),
              vachana: Vachana::Eka,
-             pratipadika: text.trim_end_matches("ेण").to_string()
+             pratipadika: text.trim_end_matches("ेण").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("ैः") {
@@ -1368,14 +1417,14 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Tritiya { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("ैः").to_string()
+            pratipadika: text.trim_end_matches("ैः").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("भिः") {
         return Token::Tritiya { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("भिः").to_string()
+            pratipadika: text.trim_end_matches("भिः").to_string(), readings: Readings::NONE
         };
     }
     
@@ -1384,14 +1433,14 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Panchami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("ेभ्यः").to_string()
+            pratipadika: text.trim_end_matches("ेभ्यः").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("भ्यः") {
         return Token::Panchami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("भ्यः").to_string()
+            pratipadika: text.trim_end_matches("भ्यः").to_string(), readings: Readings::NONE
         };
     }
 
@@ -1400,37 +1449,32 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Shashthi { 
             text: text.to_string(), 
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("स्य").to_string()
+            pratipadika: text.trim_end_matches("स्य").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("योः") {
         return Token::Shashthi { 
             text: text.to_string(), 
             vachana: Vachana::Dvi,
-            pratipadika: text.trim_end_matches("योः").to_string()
+            pratipadika: text.trim_end_matches("योः").to_string(), readings: Readings::NONE
         };
     }
-    if text.ends_with("नाम्") || text.ends_with("नां") || text.ends_with("णाम्") || text.ends_with("णां") {
+    // A final anusvāra never reaches the parser: the lexer reads it as म्.
+    if text.ends_with("नाम्") || text.ends_with("णाम्") {
         let pratipadika = if text.ends_with("ानाम्") || text.ends_with("ाणाम्") {
             let s = text.trim_end_matches("ानाम्").trim_end_matches("ाणाम्");
-            s.to_string()
-        } else if text.ends_with("ानां") || text.ends_with("ाणां") {
-            let s = text.trim_end_matches("ानां").trim_end_matches("ाणां");
             s.to_string()
         } else if text.ends_with("िनाम्") || text.ends_with("िणाम्") {
             let s = text.trim_end_matches("िनाम्").trim_end_matches("िणाम्");
             s.to_string() + "िन्"
-        } else if text.ends_with("िनां") || text.ends_with("िणां") {
-            let s = text.trim_end_matches("िनां").trim_end_matches("िणां");
-            s.to_string() + "िन्"
-        } else if text.ends_with("ीनाम्") || text.ends_with("ीनां") {
-            let s = text.trim_end_matches("ीनाम्").trim_end_matches("ीनां");
+        } else if text.ends_with("ीनाम्") {
+            let s = text.trim_end_matches("ीनाम्");
             s.to_string() + "ी"
-        } else if text.ends_with("ूणाम्") || text.ends_with("ूणां") {
-            let s = text.trim_end_matches("ूणाम्").trim_end_matches("ूणां");
+        } else if text.ends_with("ूणाम्") {
+            let s = text.trim_end_matches("ूणाम्");
             s.to_string() + "ु"
-        } else if text.ends_with("ृणाम्") || text.ends_with("ृणां") {
-            let s = text.trim_end_matches("ृणाम्").trim_end_matches("ृणां");
+        } else if text.ends_with("ृणाम्") {
+            let s = text.trim_end_matches("ृणाम्");
             s.to_string() + "ृ"
         } else {
             text.to_string()
@@ -1438,7 +1482,7 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Shashthi { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika,
+            pratipadika, readings: Readings::NONE
         };
     }
     // Specific handling for 'naḥ' (common Shashthi/Panchami for u-stems like 'vastunaḥ')
@@ -1446,7 +1490,7 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Shashthi {
             text: text.to_string(),
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("नः").to_string(), 
+            pratipadika: text.trim_end_matches("नः").to_string(), readings: Readings::NONE 
         };
     }
 
@@ -1455,7 +1499,7 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Panchami {
             text: text.to_string(),
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("तः").to_string(),
+            pratipadika: text.trim_end_matches("तः").to_string(), readings: Readings::NONE
         };
     }
 
@@ -1473,7 +1517,7 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Shashthi {
             text: text.to_string(),
             vachana: Vachana::Eka,
-            pratipadika,
+            pratipadika, readings: Readings::NONE
         };
     }
 
@@ -1485,7 +1529,7 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Prathama { 
             text: text.to_string(), 
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("ः").to_string()
+            pratipadika: text.trim_end_matches("ः").to_string(), readings: Readings::NONE
         };
     }
     
@@ -1494,35 +1538,35 @@ pub(crate) fn classify_by_ending(text: &str, preset_pratipadika: Option<String>)
         return Token::Saptami { 
             text: text.to_string(), 
             vachana: Vachana::Eka,
-            pratipadika: text.trim_end_matches("े").to_string()
+            pratipadika: text.trim_end_matches("े").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("एषु") {
         return Token::Saptami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("एषु").to_string()
+            pratipadika: text.trim_end_matches("एषु").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("ेषु") {
         return Token::Saptami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("ेषु").to_string()
+            pratipadika: text.trim_end_matches("ेषु").to_string(), readings: Readings::NONE
         };
     }
     if text.ends_with("ासु") {
         return Token::Saptami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("ासु").to_string() + "ा"
+            pratipadika: text.trim_end_matches("ासु").to_string() + "ा", readings: Readings::NONE
         };
     }
     if text.ends_with("सु") {
         return Token::Saptami { 
             text: text.to_string(), 
             vachana: Vachana::Bahu,
-            pratipadika: text.trim_end_matches("सु").to_string()
+            pratipadika: text.trim_end_matches("सु").to_string(), readings: Readings::NONE
         };
     }
     
@@ -1550,6 +1594,6 @@ fn default_prathama(text: &str, preset_pratipadika: Option<String>) -> Token {
     Token::Prathama { 
         text: text.to_string(), 
         vachana: Vachana::Eka, // Assume eka by default for now
-        pratipadika,
+        pratipadika, readings: Readings::NONE
     }
 }

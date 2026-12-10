@@ -92,9 +92,6 @@ pub struct ColumnInfo {
 pub struct TableInfo {
     pub sql_name: String,
     pub gender: Linga,
-    /// The number the table's word is declared in: plural, or dual for a
-    /// word like दम्पती, which is then read in the dual.
-    pub number: Vachana,
     pub pratipadika: String,
     pub fields: HashMap<String, ColumnInfo>,
     /// The SQL name of this table's declared primary-key column, if any.
@@ -173,7 +170,6 @@ impl Schema {
                         .name
                         .pratipadika
                         .trim_end_matches("म्")
-                        .trim_end_matches('ं')
                         .trim_end_matches('ः')
                         .to_string();
                     param_stems.push(p_stem.clone());
@@ -188,7 +184,7 @@ impl Schema {
                         crate::ast::DataType::Custom(_) => "text",
                     }
                     .to_string();
-                    let p_gender = if p_text.ends_with("म्") || p_text.ends_with('ं') {
+                    let p_gender = if p_text.ends_with("म्") {
                         Linga::Neuter
                     } else if p_text.ends_with('ा') || p_text.ends_with('ी') {
                         Linga::Feminine
@@ -231,7 +227,6 @@ impl Schema {
                     TableInfo {
                         sql_name: "__udf_params".to_string(),
                         gender: Linga::Neuter,
-                        number: Vachana::Bahu,
                         pratipadika: "__udf_params".to_string(),
                         fields,
                         primary_key_sql_name: None,
@@ -259,7 +254,6 @@ impl Schema {
                     .name
                     .pratipadika
                     .trim_end_matches("म्")
-                    .trim_end_matches('ं')
                     .trim_end_matches('ः')
                     .to_string();
 
@@ -285,6 +279,14 @@ impl Schema {
                 // ambiguous across -इन् stems, ऊ-stems, and -आः nominative plurals.
                 let gender = create_stmt.gender;
                 let g_stem = create_stmt.pratipadika.clone();
+                // A table is never dual (`dual_declaration_problem` says why).
+                if create_stmt.number == Vachana::Dvi {
+                    bail!(
+                        "table `{}` is {}",
+                        create_stmt.name.text,
+                        crate::declaration_check::dual_declaration_problem(&g_stem, gender, &mut morphology)
+                    );
+                }
 
                 let mut form_map = HashMap::new();
                 if let Ok(forms_eka) = morphology.decline_with_gender(&g_stem, gender, Vachana::Eka) {
@@ -324,8 +326,8 @@ impl Schema {
                     // singular means something else (दृष्टिः "a look").
                     if col.number != Vachana::Eka {
                         anyhow::bail!(
-                            "column `{}` of table `{}` is declared {}; a column holds one value per row, so declare it singular (a count as `…सङ्ख्या`, e.g. `दृष्टिसङ्ख्या` for views)",
-                            col.name.text, create_stmt.name.text, if col.number == Vachana::Dvi { "dual" } else { "plural" }
+                            "{}",
+                            Self::singular_column_advice(&col.name.text, &create_stmt.name.text, &col.pratipadika, col.gender, col.number, &mut morphology)
                         );
                     }
                     let col_vachana = Some(col.number);
@@ -367,7 +369,6 @@ impl Schema {
                 self.tables.insert(g_stem.clone(), TableInfo {
                     sql_name,
                     gender,
-                    number: create_stmt.number,
                     pratipadika: g_stem.clone(),
                     fields,
                     primary_key_sql_name,
@@ -386,16 +387,15 @@ impl Schema {
                 for constraint in &column.constraints {
                     let crate::ast::Constraint::ForeignKey(target) = constraint else { continue };
                     let Some(table) = self.tables.values().find(|t| t.form_map.contains_key(&target.text)) else { continue };
-                    let number = if table.number == Vachana::Dvi { Vachana::Dvi } else { Vachana::Bahu };
                     let locative = morphology
-                        .decline_with_gender(&table.pratipadika, table.gender, number)
+                        .decline_with_gender(&table.pratipadika, table.gender, Vachana::Bahu)
                         .ok()
                         .and_then(|d| d.forms.get(&crate::types::Vibhakti::Saptami).cloned());
                     if let Some(locative) = locative {
                         if locative != target.text {
                             bail!(
-                                "`{}`: a foreign key names its table in the locative {}, `{}` (`{} बद्धा …`)",
-                                target.text, if number == Vachana::Dvi { "dual" } else { "plural" }, locative, locative
+                                "`{}`: a foreign key names its table in the locative plural, `{}` (`{} बद्धा …`)",
+                                target.text, locative, locative
                             );
                         }
                     }
@@ -411,6 +411,48 @@ impl Schema {
     /// Checks:
     /// 1. As a direct pratipadika match
     /// 2. As a declined form in any table's form_map
+    /// The error for a column declared dual or plural, with what to declare
+    /// instead for this stem: its singular, if each row holds one such value;
+    /// a count (`<stem>सङ्ख्या`), if it counts them, as `likesCount` for
+    /// `likes`; or a table of their own, if a row holds several.
+    fn singular_column_advice(
+        name: &str,
+        table: &str,
+        stem: &str,
+        gender: Linga,
+        number: Vachana,
+        morphology: &mut MorphologyEngine,
+    ) -> String {
+        let gender_word = match gender {
+            Linga::Masculine => "पुंलिङ्गम्",
+            Linga::Feminine => "स्त्रीलिङ्गम्",
+            Linga::Neuter => "नपुंसकलिङ्गम्",
+        };
+        let singular = morphology
+            .decline_with_gender(stem, gender, Vachana::Eka)
+            .ok()
+            .and_then(|t| t.forms.get(&crate::types::Vibhakti::Prathama).cloned());
+        // In a compound the final न् of an अन्- or इन्-stem drops (8.2.7
+        // नलोपः प्रातिपदिकान्तस्य): नामसङ्ख्या, स्वामिसङ्ख्या.
+        let count = format!("{}सङ्ख्या", stem.strip_suffix("न्").unwrap_or(stem));
+        let one = match singular {
+            Some(s) => format!(
+                "If each row holds one such value, declare it singular: `{} … {} इति {} एकवचनम्`",
+                s, stem, gender_word
+            ),
+            None => "If each row holds one such value, declare it singular".to_string(),
+        };
+        format!(
+            "column `{}` of table `{}` is declared {}, but a column holds one value per row. {}; if it counts them, name the count: `{} … {} इति स्त्रीलिङ्गम् एकवचनम्`; if a row holds several, give them a table of their own",
+            name,
+            table,
+            if number == Vachana::Dvi { "dual" } else { "plural" },
+            one,
+            count,
+            count
+        )
+    }
+
     pub fn resolve_table(&self, sanskrit: &str) -> Option<&str> {
         // 1. Direct match (Pratipadika)
         if let Some(t) = self.tables.get(sanskrit) {
@@ -464,12 +506,8 @@ impl Schema {
     }
     
 fn normalize_sanskrit_word(text: &str) -> String {
-    let mut normalized = text.to_string();
-    if normalized.ends_with('ं') {
-        normalized.pop();
-        normalized.push_str("म्");
-    }
-    normalized.replace('ण', "न")
+    // A final anusvāra never reaches here: the lexer reads it as म्.
+    text.replace('ण', "न")
 }
 
     fn lookup_column<'b>(&'b self, table: &'b TableInfo, term: &str) -> Option<(&'b str, &'b str, &'b str)> {
@@ -965,7 +1003,6 @@ fn normalize_sanskrit_word(text: &str) -> String {
         self.tables.insert(stem.clone(), TableInfo {
             sql_name: stem.clone(),
             gender,
-            number: Vachana::Bahu,
             pratipadika: stem,
             fields,
             primary_key_sql_name: None,

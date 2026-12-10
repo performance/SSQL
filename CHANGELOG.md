@@ -3,6 +3,138 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.4.0 (2026-12-10)
+
+Three things to change. The first: a table is never dual (see Changed). A
+table or named query declared `द्विवचनम्` is now an error; declare it in the
+plural:
+
+```
+before: दम्पती इति पटलम् "couples" इति आख्या दम्पति इति पुंलिङ्गम् द्विवचनम् …
+after:  दम्पतयः इति पटलम् "couples" इति आख्या दम्पति इति पुंलिङ्गम् बहुवचनम् …
+```
+
+and read it in the plural (`दम्पतिभ्यः`, not `दम्पतिभ्याम्`). The other two
+are for stems that were declined wrongly (see Fixed):
+- a stem ending in ऊ: a declaration that followed the old error and wrote
+  `वधुः … वधू इति स्त्रीलिङ्गम्` must now write `वधूः`;
+- a one-syllable feminine in ई (`श्री`, `धी`) and `लक्ष्मी`, `तन्त्री`, `तरी`,
+  `अवी`: the nominative singular has a visarga, `श्रीः … श्री इति
+  स्त्रीलिङ्गम्`, and `श्री` gives `श्रिया`, no longer `श्र्या`.
+
+Every other source that compiled on 0.3.1 compiles to the same SQL. The version is MINOR because the lexer now reads every word
+differently (RELEASING.md).
+
+### Changed
+
+- **A table is never dual.** The dual says exactly two: `ग्रन्थाभ्याम्` is
+  "from the two books", true only of a table with exactly two rows. A table
+  names a class of rows, however many it holds, and the plural does that even
+  for one (Pāṇini 1.2.58, जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्). A word
+  whose sense is a pair is no exception: `दम्पती` is one couple, and a table
+  of couples is `दम्पतयः`. So:
+  - a table or named query declared `द्विवचनम्` is refused, with the plural
+    to declare instead;
+  - a dual form of a table or named query is refused wherever it stands, with
+    the form that place takes:
+
+    ```
+    `ग्रन्थाभ्याम्` is the dual of `ग्रन्थ`, and the dual says exactly two; a table or named query names a class of rows, however many it holds: write `ग्रन्थैः सह`
+    ```
+
+    Before, such a form was taken without any error in a join, an insert, an
+    update or a delete, and failed with an unrelated parse error elsewhere.
+
+  The dual stays for what is two: two columns (`आह्रियेताम्`), a range's two
+  bounds (`इत्यनयोः`). `ssql decline` still prints every dual form.
+- **A nasal may be typed as an anusvāra.** Keyboards and speech input write
+  `संख्या`, `शीर्षकं`; the compiler used to reject both. It now reads each
+  word in the standard spelling before anything else:
+  - an anusvāra before a stop is that stop's nasal (`संख्या` is read as
+    `सङ्ख्या`, `संज्ञा` as `सञ्ज्ञा`);
+  - an anusvāra at the end of a word is `म्` (`शीर्षकं` is read as
+    `शीर्षकम्`);
+  - before श ष स ह र य ल व it stays an anusvāra (`संस्कृतम्`).
+
+  The letter after the anusvāra alone decides, so nothing is guessed, and
+  both spellings compile to the same SQL. Quoted text is data and is kept as
+  typed. Chandrabindu, nukta and `_` are still rejected.
+- **Names are reported in the standard spelling:** `parameters`, the
+  `-- Bind:` comment and error messages. An application that binds values by
+  name can turn its own keys into that spelling with the new
+  `ssql.standard_spelling(word)` (Python) or `standard_spelling_wasm(word)`.
+- **`--lint` LINT-003 is a note, not a warning.** It names each word typed
+  with an anusvāra where the standard spelling has `म्` or a class nasal,
+  with the standard spelling, and no longer makes `--lint` exit with 1. The
+  linter no longer looks inside `--` comments.
+- **In VS Code (LSP),** such a word has an information note with two quick
+  fixes: the word, and every such word in the file. In the playground it has a
+  ℹ️ note. Both editors highlight either spelling of a keyword.
+
+### Added
+
+- **A hint for a word missing its final virāma.** Phonetic keyboards drop
+  it. When a source fails to compile, the error now also names each word that
+  is an SSQL word with a final virāma:
+
+  ```
+  Hint: `शीर्षकम` at line 1, column 13 is not an SSQL word here, but `शीर्षकम्` is; did you mean `शीर्षकम्`, with a virāma?
+  ```
+
+  - The hint is given only when the virāma form is a keyword, a form of a
+    schema table or column, or a name the source declares. A word like `पूरक`
+    gets none.
+  - A source that compiles never gets one.
+  - In VS Code the hint is on the word, with a quick fix.
+- **The vocative, and all 24 forms.** `ssql decline <stem> <gender>`, with no
+  number, prints every form of the stem: seven cases and the vocative
+  (`sambodhana`) in each of the three numbers. With a number it prints that
+  number's eight. No place in a query takes a vocative, so the compiler never
+  reads one as a name.
+- The WASM lint JSON gains `severity` (`"warning"` or `"info"`) and, for a
+  note about one word, `span` (its byte range). The `tokens` command gives
+  each token's `source_len`, its length as typed.
+
+### Fixed
+
+- **A stem ending in ऊ was declined as if it ended in उ:** `वधू` gave `वधुः`,
+  `वधोः`, `वधौ`, and a correct declaration was refused with "the nominative is
+  `वधुः`". It is now declined by its own paradigm, in all three genders:
+  - feminine nouns as `वधू` (`वधूः`, `वध्वाः`, `वध्वाम्`); `पुनर्भू` and the
+    other -भू words that take यण् keep it before every vowel ending
+    (`पुनर्भ्वम्`);
+  - a one-syllable stem, a stem ending in the root `भू` and a word ending in
+    `भ्रू` as `भ्रू` and `स्वयम्भू` (`स्वयम्भुवः`);
+  - other masculine stems as `खलपू` (`खलप्वः`);
+  - a neuter stem shortens to उ (`खलपु`), as before.
+- **Every feminine ई-stem was declined as `नदी`.** It still is, unless:
+  - it has one syllable (`श्री`, `धी`): `श्रीः`, `श्रियम्`, `श्रिया`, `श्रियः`;
+  - it is `लक्ष्मी`, `तन्त्री`, `तरी` or `अवी`: `लक्ष्मीः`, then `नदी` forms;
+  - it ends in `श्री` or `ह्री` (`सुश्री`): as `श्री`;
+  - it is `स्त्री`: `स्त्री`, `स्त्रियम्`, `स्त्रियै`.
+- **Neuter इ- and ई-stems** were refused as "not supported yet". They are now
+  declined: `वारि` (`वारिणा`, `वारीणि`), `दधि` (`दध्ना`); a neuter ई-stem
+  shortens to इ (`ग्रामणि`).
+- **Masculine ई-stems built on a root in ई** are now declined: `ग्रामणी`
+  (`ग्रामणीः`, `ग्रामण्यः`, `ग्रामण्याम्`), `सुधी` (`सुधियः`), `नी`, and words
+  ending in `क्री`, `श्री`, `प्री`, `ह्री`. Any other masculine in ई is
+  still refused, now with the stem to declare: a word like `कर्मचारी` is the
+  nominative of the इन्-stem `कर्मचारिन्`.
+- **A word whose form has several readings** fills the slot of each.
+  `ग्रामण्याम्` is the genitive plural and the locative singular of
+  `ग्रामणी`; `ग्रामण्याम् योगः` was a parse error, because the compiler kept
+  only one reading of each word, chosen in a fixed order. A word now keeps
+  every reading, and a slot whose case that order could hide reads it in its
+  own case.
+- **A column declared plural or dual** gets an error that says what to declare
+  for that stem: its singular, or, for a count, `<stem>सङ्ख्या` (`दृष्टयः`
+  → `दृष्टिसङ्ख्या`, as `viewCount` for `views`), or a table of their own.
+- **A keyword used as a declared name or stem** (`सूची`) is named in the
+  error. It used to be "Expected Identifier at byte offset 850".
+- Positions in lexer errors, and the ranges of words in the editor and the
+  playground, now point into the text as typed. Before, a word holding an
+  invisible character (ZWJ, ZWNJ) could shift them.
+
 ## 0.3.1 (2026-12-08)
 
 Nothing to change: every source that compiled on 0.3.0 compiles to the same

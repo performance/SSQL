@@ -430,7 +430,9 @@ const CASES: &[Case] = &[
     // --- One form per construct (expert review Q4) ---
     Case { name: "delete_synonym_retired", ssql: "ग्राहकेभ्यः सङ्ख्या ५ इत्यस्याः अधिका अस्ति इति नियमेन विलोप्यताम् ।", expect: Rejects("Use `निष्कास्यताम्`") },
     Case { name: "nivarya_retired", ssql: "पुस्तकेभ्यः मूल्यात् १० निवार्य अवशिष्टम् आह्रियताम् ।", expect: Rejects("Use `विशोध्य`") },
-    Case { name: "keyword_class_nasal_spelling", ssql: "लक्ष्यम् इति बाह्या संज्ञा । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("Use `सञ्ज्ञा`") },
+    // Both spellings of a nasal are accepted and read as the standard one
+    // (owner decision 2026-12-09, internal issue 0002).
+    Case { name: "keyword_anusvara_spelling_accepted", ssql: "लक्ष्यम् इति बाह्या संज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t1.price = ?1") },
     Case { name: "udf_passive_params", ssql: "द्विगुणितम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च मूल्यम् इति वास्तविकः दीयते मूल्यम् च २ च इत्यनयोः गुणनम् इति उत्तरम् प्रतिदीयताम् इति कार्यम् । पुस्तकेभ्यः मूल्यस्य द्विगुणितम् द्विगुणम् इति आख्या आह्रियताम् ।", expect: Compiles("((t1.price) * 2) AS द्विगुणम्") },
     Case { name: "udf_absolutive_params_retired", ssql: "द्विगुणितम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च मूल्यम् इति वास्तविकः आदाय मूल्यम् च २ च इत्यनयोः गुणनम् इति उत्तरम् प्रतिदीयताम् इति कार्यम् । पुस्तकेभ्यः मूल्यस्य द्विगुणितम् द्विगुणम् इति आख्या आह्रियताम् ।", expect: Rejects("Use `दीयते / दीयेते / दीयन्ते`") },
     Case { name: "udf_old_return_verb_retired", ssql: "द्विगुणितम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिददाति च मूल्यम् इति वास्तविकः दीयते मूल्यम् च २ च इत्यनयोः गुणनम् इति उत्तरम् प्रतिदीयताम् इति कार्यम् । पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("Use `प्रतिदीयते`") },
@@ -473,13 +475,16 @@ const CASES: &[Case] = &[
     Case { name: "insert_select_grouped", ssql: "प्रकाशकेषु नाम यत् लेखकेभ्यः नाम आह्रियताम् इति निवेश्यताम् ।", expect: Compiles("INSERT INTO publishers (name) SELECT t1.name FROM authors t1;") },
     // --- Names match their declined forms exactly (B18/B19) ---
     Case { name: "bare_stem_is_not_a_word", ssql: "पुस्तकेभ्यः शीर्षक आह्रियताम् ।", expect: Rejects("is not a form of `शीर्षक`") },
-    Case { name: "final_anusvara_is_misspelled", ssql: "पुस्तकेभ्यः मूल्यं आह्रियताम् ।", expect: Rejects("ends in an anusvāra; write `म्`") },
+    Case { name: "final_anusvara_read_as_m", ssql: "पुस्तकेभ्यः मूल्यं आह्रियतां ।", expect: Compiles("SELECT t1.price FROM books t1") },
     Case { name: "missed_natva_is_not_a_form", ssql: "पुस्तकेभ्यः लेखकैः सह पुस्तकस्य लेखकसङ्ख्या लेखकाणाम् सङ्ख्या इत्यनया समा अस्ति इति मेलनेन शीर्षकम् आह्रियताम् ।", expect: Rejects("is not a form of") },
     // --- An aggregate / date part takes a genitive or the genitive pronoun, never a bare nominative ---
     Case { name: "aggregate_nominative_argument_rejected", ssql: "पुस्तकेभ्यः मूल्यम् योगः आह्रियताम् ।", expect: Rejects("") },
     Case { name: "date_part_nominative_argument_rejected", ssql: "विक्रयणेभ्यः विक्रयणदिनाङ्कः वर्षम् आह्रियताम् ।", expect: Rejects("") },
-    // Orthography is checked by the lexer (lexicon.rs); a bare stem is not a word (P1b).
-    Case { name: "anusvara_before_stop_is_misspelled", ssql: "पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् । पुस्तकेभ्यः संख्या आह्रियताम् ।", expect: Rejects("write the class nasal") },
+    // An anusvāra before a stop is read as the class nasal (issue 0002); a bare stem is not a word (P1b).
+    Case { name: "anusvara_before_stop_read_as_class_nasal", ssql: "पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् । पुस्तकेभ्यः संख्या आह्रियताम् ।", expect: Compiles("SELECT t2.id FROM books t2") },
+    Case { name: "anusvara_spellings_throughout", ssql: "पुस्तकेभ्यः भाषा इति समूहेन पंक्तीनां गणना २ इत्यस्याः अधिका अस्ति इति समूहनियमेन भाषा च पंक्तीनां गणना च आह्रियेतां ।", expect: Compiles("HAVING COUNT(*) > 2") },
+    Case { name: "anusvara_in_quoted_text_is_data", ssql: "पुस्तकेभ्यः शीर्षकं \"संख्या\" इत्यनेन समं अस्ति इति नियमेन मूल्यं आह्रियतां ।", expect: Compiles("WHERE t1.title = 'संख्या'") },
+    Case { name: "chandrabindu_still_rejected", ssql: "पुस्तकेभ्यः माँ आह्रियताम् ।", expect: Rejects("chandrabindu") },
     Case { name: "builtin_bare_stem_rejected", ssql: "पुस्तकेभ्यः मूल्यस्य वर्गमूल आह्रियताम् ।", expect: Rejects("write `वर्गमूलम्`") },
     Case { name: "builtin_declined_name", ssql: "पुस्तकेभ्यः मूल्यस्य वर्गमूलम् आह्रियताम् ।", expect: Compiles("sqrt(t1.price)") },
     Case { name: "gender_word_bare_stem_rejected", ssql: "परीक्षाः इति पटलम् \"exams\" इति आख्या परीक्षा इति स्त्रीलिङ्ग बहुवचनम् रच्यताम् यत्र सङ्ख्या इति पूर्णाङ्कः \"id\" इति आख्या सङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् इति पटलम् ।", expect: Rejects("Use `स्त्रीलिङ्गम्`") },

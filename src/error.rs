@@ -85,6 +85,9 @@ pub enum SemanticError {
     #[error("`{word}` is the plural of a column; a column holds one value per row and is read in the singular: write `{singular}` (its genitive plural is only an aggregate's argument, `… योगः`)")]
     ColumnInPlural { word: String, singular: String },
 
+    #[error("`{word}` is the dual of `{stem}`, and the dual says exactly two; a table or named query names a class of rows, however many it holds: write `{instead}`")]
+    TableInDual { word: String, stem: String, instead: String },
+
     #[error("`{word}` is the locative, the case of a table written to; a query reads from a table in the ablative: `{ablative}`")]
     QuerySourceCase { word: String, ablative: String },
 

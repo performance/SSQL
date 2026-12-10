@@ -4,7 +4,7 @@
 //!
 //! ## Strategy
 //!
-//! 1. **Pattern Matching**: Use Sanskrit nominal stem ending patterns to generate full 21-form declension paradigms.
+//! 1. **Pattern Matching**: Use Sanskrit nominal stem ending patterns to generate full 24-form declension paradigms: 7 cases and the vocative, in 3 numbers. The vocative is kept apart (`DeclensionTable::sambodhana`), since no place in a query takes one.
 //! 2. **In-Memory Cache**: Cache resolved declension tables (`MorphologyCache`) keyed by `(stem, gender, vachana)` to avoid recomputation.
 //! 3. **Strict Validation**: Any unsupported stem or vachana combination fails explicitly in `generate_declension`.
 //!
@@ -30,10 +30,17 @@
 //! ### उ-stem, all three genders (-ुः masc./fem. nominative, bare -ु neuter)
 //! - भानुः (sun, masc.), धेनुः (cow, fem.), मधु/विक्रयणवस्तु (honey/sale-item, neut.)
 //!
-//! ### ई-stem feminine (-ी)
-//! - नदी (river), वस्तुसूची (inventory), etc. Masculine/neuter ई-stem nouns
-//!   (e.g. ग्रामणी) exist but are rare and irregularly formed - not
-//!   special-cased here, fall through to the generic feminine-shaped pattern.
+//! ### ई-stems, all three genders
+//! - नदी/वस्तुसूची (नदी), लक्ष्मी (नदी with nominative visarga), स्त्री,
+//!   श्री and धी (इयङ्), ग्रामणी (masc., यण्), सुधी and यवक्री (masc., इयङ्);
+//!   a neuter ई-stem shortens to इ (1.2.47). See `ii_stem_model`.
+//!
+//! ### इ-stem neuter (वारि)
+//! - वारि, वारिणा, वारीणि; अस्थि, दधि, सक्थि, अक्षि take अनङ् (दध्ना).
+//!
+//! ### ऊ-stems, all three genders
+//! - वधू (नदी), पुनर्भू (नदी with यण्), खलपू (masc., यण्), स्वयम्भू and भ्रू
+//!   (उवङ्); a neuter ऊ-stem shortens to उ (1.2.47). See `uu_stem_model`.
 //!
 //! More patterns will be added as we encounter them in real SSQL code.
 
@@ -49,11 +56,18 @@ pub struct DeclensionTable {
     pub vachana: Vachana,
     pub linga: Linga,
     pub forms: HashMap<Vibhakti, String>,
+    /// The vocative (सम्बोधनम्, the eighth case). It is kept apart from
+    /// `forms`, which are the forms a query can use: no place in a query
+    /// takes a vocative. In the dual and plural it is the nominative; a
+    /// singular paradigm sets its own.
+    #[serde(default)]
+    pub sambodhana: String,
 }
 
 impl DeclensionTable {
     pub fn new(pratipadika: String, vachana: Vachana, linga: Linga) -> Self {
         Self {
+            sambodhana: pratipadika.clone(),
             pratipadika,
             vachana,
             linga,
@@ -64,6 +78,38 @@ impl DeclensionTable {
     pub fn add(&mut self, vibhakti: Vibhakti, form: String) {
         self.forms.insert(vibhakti, form);
     }
+}
+
+/// The paradigm of a masculine or feminine ऊ-stem (`uu_stem_model`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum UuModel {
+    Nadi,
+    NadiYan,
+    Yan,
+    Uvan,
+}
+
+/// The paradigm of a masculine or feminine ई-stem (`ii_stem_model`).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum IiModel {
+    Nadi,
+    Lakshmi,
+    Stri,
+    Yan,
+    Iyan,
+}
+
+/// The number of syllables in a word: its vowels, written or inherent.
+fn syllable_count(word: &str) -> usize {
+    let chars: Vec<char> = word.chars().collect();
+    chars
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| {
+            ('\u{0904}'..='\u{0914}').contains(*c)
+                || (('\u{0915}'..='\u{0939}').contains(*c) && chars.get(i + 1) != Some(&'\u{094D}'))
+        })
+        .count()
 }
 
 /// Main morphology engine
@@ -198,6 +244,7 @@ impl MorphologyEngine {
         // of an इन्/अन् stem, which the declension carries into its forms.
         let from = if stem.ends_with("न्") { stem.len() - "न्".len() } else { stem.len() };
         table.pratipadika = natva(&table.pratipadika, from);
+        table.sambodhana = natva(&table.sambodhana, from);
         for form in table.forms.values_mut() {
             *form = natva(form, from);
         }
@@ -210,11 +257,18 @@ impl MorphologyEngine {
         linga: Linga,
         vachana: Vachana,
     ) -> Result<DeclensionTable> {
-        // उ/ऊ-ending stems decline the same distinctive way regardless of
+        // ऊ-stems (internal issue 0006). A neuter stem shortens its final
+        // vowel (1.2.47 ह्रस्वो नपुंसके प्रातिपदिकस्य) and is an उ-stem below.
+        if stem.ends_with('ू') && linga != Linga::Neuter {
+            return Ok(Self::decline_uu_stem(stem, linga, vachana));
+        }
+
+        // उ-ending stems decline the same distinctive way regardless of
         // gender (भानु masc./धेनु fem./मधु neut. all share the same
         // उ→ओ/औ/व् guṇa-vṛddhi pattern, just with different case-endings
         // per gender) - checked before the masculine-only special cases
-        // below since it applies to all three genders.
+        // below since it applies to all three genders. A neuter ऊ-stem comes
+        // here shortened (1.2.47).
         if stem.ends_with('ु') || stem.ends_with('ू') {
             match (linga, vachana) {
                 (Linga::Masculine, Vachana::Eka) => return self.decline_masculine_u_stem_singular(stem),
@@ -234,18 +288,13 @@ impl MorphologyEngine {
             }
         }
 
-        // ई-ending stems: feminine only (नदी-model). Masculine/neuter
-        // ई-stem nouns are rare and irregularly formed - intentionally not
-        // special-cased, falls through to the generic branches below.
-        if linga == Linga::Feminine && stem.ends_with('ी') {
-            match vachana {
-                Vachana::Eka => return self.decline_feminine_ii_stem_singular(stem),
-                Vachana::Bahu => return self.decline_feminine_ii_stem_plural(stem),
-                Vachana::Dvi => {
-                    let base = stem.trim_end_matches('ी');
-                    return Ok(Self::dual_table(linga, format!("{}्यौ", base), format!("{}ीभ्याम्", base), format!("{}्योः", base)));
-                }
-            }
+        // ई-stems (internal issue 0009). A neuter stem shortens its final
+        // vowel (1.2.47) and is a neuter इ-stem.
+        if stem.ends_with('ी') && linga != Linga::Neuter {
+            return Self::decline_ii_stem(stem, linga, vachana);
+        }
+        if linga == Linga::Neuter && (stem.ends_with('ि') || stem.ends_with('ी')) {
+            return Ok(Self::decline_neuter_i_stem(stem, vachana));
         }
 
         // इ-stems: masculine (अग्नि-model) and feminine (मति-model).
@@ -259,7 +308,7 @@ impl MorphologyEngine {
                     let base = stem.trim_end_matches('ि');
                     Ok(Self::dual_table(linga, format!("{}ी", base), format!("{}िभ्याम्", base), format!("{}्योः", base)))
                 }
-                (Linga::Neuter, _) => anyhow::bail!("Neuter इ-stems (वारि-model) are not yet supported (stem `{}`)", stem),
+                (Linga::Neuter, _) => unreachable!("neuter इ-stems are declined above"),
             };
         }
 
@@ -284,7 +333,7 @@ impl MorphologyEngine {
             || stem.chars().last().map_or(false, |c| ('\u{0915}'..='\u{0939}').contains(&c));
         if !supported {
             anyhow::bail!(
-                "The declension of stem `{}` ({:?}) is not supported yet; declare an अ-, आ-, इ-, ई-, उ-, ऋ-, इन्- or अन्-stem",
+                "The declension of stem `{}` ({:?}) is not supported yet; declare an अ-, आ-, इ-, ई-, उ-, ऊ-, ऋ-, इन्- or अन्-stem",
                 stem, linga
             );
         }
@@ -328,6 +377,112 @@ impl MorphologyEngine {
         }
     }
 
+    /// Which of the three ऊ-stem paradigms a masculine or feminine stem takes.
+    ///
+    /// - **उवङ्** (स्वयम्भू, भ्रू): before a vowel ending ऊ becomes उव्
+    ///   (6.4.77). Taken by a one-syllable stem, and by a stem ending in the
+    ///   root भू (6.4.85 न भूसुधियोः) except वर्षाभू (6.4.84) and पुनर्भू,
+    ///   दृन्भू, करभू, कारभू (vārttika), which take यण्. A masculine stem whose
+    ///   ऊ follows a conjunct takes it too (6.4.82-83 hold only without one).
+    /// - **यण्, masculine** (खलपू): ऊ becomes व् before a vowel ending
+    ///   (6.4.83 ओः सुपि). Every other masculine stem. A masculine ऊ-stem is
+    ///   taken to end in a root (क्विप्), as nearly all do.
+    /// - **नदी** (वधू, चमू, श्वश्रू): every other feminine stem, a noun naming a
+    ///   woman or a feminine thing (1.4.3 यू स्त्र्याख्यौ नदी).
+    /// - **नदी with यण्** (पुनर्भू, feminine): the -भू words that take यण्. The
+    ///   यण् is a rule of the stem, so it holds before अम् and शस् too
+    ///   (पुनर्भ्वम्, पुनर्भ्वः), where वधू has वधूम्, वधूः (6.1.107, 6.1.102).
+    ///
+    /// A word ending in भ्रू (सुभ्रू) takes उवङ् as भ्रू does (6.4.77).
+    ///
+    /// The उवङ् stems may also take some नदी forms (1.4.5-6); as for मति and
+    /// धेनु, the forms without them are used.
+    ///
+    /// Spelling cannot show a stem that is not a root in the masculine (हूहू,
+    /// अतिचमू), or a root or an agent noun in the feminine (प्रसू; खलपू said
+    /// of a woman); these get the default of their gender (internal issue
+    /// 0006).
+    fn uu_stem_model(stem: &str, linga: Linga) -> UuModel {
+        const YAN_BHU: [&str; 5] = ["वर्षाभू", "पुनर्भू", "दृन्भू", "करभू", "कारभू"];
+        let chars: Vec<char> = stem.chars().collect();
+        let syllables = syllable_count(stem);
+        let ends_in_bhu = stem.ends_with("भू") && !YAN_BHU.iter().any(|w| stem.ends_with(w));
+        let after_conjunct = chars.len() >= 3 && chars[chars.len() - 3] == '\u{094D}';
+        if syllables == 1 || ends_in_bhu || stem.ends_with("भ्रू") || (linga == Linga::Masculine && after_conjunct) {
+            UuModel::Uvan
+        } else if linga == Linga::Masculine {
+            UuModel::Yan
+        } else if YAN_BHU.iter().any(|w| stem.ends_with(w)) {
+            UuModel::NadiYan
+        } else {
+            UuModel::Nadi
+        }
+    }
+
+    /// A masculine or feminine ऊ-stem: वधू (नदी), खलपू (यण्), स्वयम्भू and
+    /// भ्रू (उवङ्).
+    fn decline_uu_stem(stem: &str, linga: Linga, vachana: Vachana) -> DeclensionTable {
+        let model = Self::uu_stem_model(stem, linga);
+        let base = stem.trim_end_matches('ू');
+        // The base before a vowel ending: वध्व्-, खलप्व्-, स्वयम्भुव्-.
+        let weak = match model {
+            UuModel::Uvan => format!("{}ुव", base),
+            UuModel::Yan | UuModel::Nadi | UuModel::NadiYan => format!("{}्व", base),
+        };
+        let nominative_singular = format!("{}ः", stem);
+        if vachana == Vachana::Dvi {
+            return Self::dual_table(linga, format!("{}ौ", weak), format!("{}भ्याम्", stem), format!("{}ोः", weak));
+        }
+        let rows: [(Vibhakti, String); 7] = match (model, vachana) {
+            (UuModel::Nadi | UuModel::NadiYan, Vachana::Eka) => [
+                (Vibhakti::Prathama, nominative_singular.clone()),
+                (Vibhakti::Dvitiya, if model == UuModel::NadiYan { format!("{}म्", weak) } else { format!("{}म्", stem) }),
+                (Vibhakti::Tritiya, format!("{}ा", weak)),
+                (Vibhakti::Chaturthi, format!("{}ै", weak)),
+                (Vibhakti::Panchami, format!("{}ाः", weak)),
+                (Vibhakti::Shashthi, format!("{}ाः", weak)),
+                (Vibhakti::Saptami, format!("{}ाम्", weak)),
+            ],
+            (UuModel::Nadi | UuModel::NadiYan, _) => [
+                (Vibhakti::Prathama, format!("{}ः", weak)),
+                (Vibhakti::Dvitiya, if model == UuModel::NadiYan { format!("{}ः", weak) } else { format!("{}ः", stem) }),
+                (Vibhakti::Tritiya, format!("{}भिः", stem)),
+                (Vibhakti::Chaturthi, format!("{}भ्यः", stem)),
+                (Vibhakti::Panchami, format!("{}भ्यः", stem)),
+                (Vibhakti::Shashthi, format!("{}नाम्", stem)),
+                (Vibhakti::Saptami, format!("{}षु", stem)),
+            ],
+            (_, Vachana::Eka) => [
+                (Vibhakti::Prathama, nominative_singular.clone()),
+                (Vibhakti::Dvitiya, format!("{}म्", weak)),
+                (Vibhakti::Tritiya, format!("{}ा", weak)),
+                (Vibhakti::Chaturthi, format!("{}े", weak)),
+                (Vibhakti::Panchami, format!("{}ः", weak)),
+                (Vibhakti::Shashthi, format!("{}ः", weak)),
+                (Vibhakti::Saptami, format!("{}ि", weak)),
+            ],
+            (_, _) => [
+                (Vibhakti::Prathama, format!("{}ः", weak)),
+                (Vibhakti::Dvitiya, format!("{}ः", weak)),
+                (Vibhakti::Tritiya, format!("{}भिः", stem)),
+                (Vibhakti::Chaturthi, format!("{}भ्यः", stem)),
+                (Vibhakti::Panchami, format!("{}भ्यः", stem)),
+                (Vibhakti::Shashthi, format!("{}ाम्", weak)),
+                (Vibhakti::Saptami, format!("{}षु", stem)),
+            ],
+        };
+        let mut table = DeclensionTable::new(rows[0].1.clone(), vachana, linga);
+        for (vibhakti, form) in rows {
+            table.add(vibhakti, form);
+        }
+        // A नदी shortens its vowel in the vocative singular (7.3.107 हे वधु);
+        // the others keep the nominative (हे खलपूः, हे स्वयम्भूः).
+        if matches!(model, UuModel::Nadi | UuModel::NadiYan) && vachana == Vachana::Eka {
+            table.sambodhana = format!("{}ु", base);
+        }
+        table
+    }
+
     /// A dual has three forms: the nominative and accusative; the
     /// instrumental, dative and ablative; the genitive and locative.
     fn dual_table(linga: Linga, nominative: String, instrumental: String, genitive: String) -> DeclensionTable {
@@ -362,6 +517,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Shashthi, format!("{}ुः", base));
         
         table.add(Vibhakti::Saptami, format!("{}रि", base));
+        table.sambodhana = format!("{}ः", base); // 7.3.110 guṇa: हे भोक्तः
         
         Ok(table)
     }
@@ -408,6 +564,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ि{}ः", base, na));
         table.add(Vibhakti::Shashthi, format!("{}ि{}ः", base, na));
         table.add(Vibhakti::Saptami, format!("{}ि{}ि", base, na));
+        table.sambodhana = format!("{}िन्", base); // 8.2.8 न ङिसम्बुद्ध्योः: हे स्वामिन्
 
         Ok(table)
     }
@@ -457,6 +614,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ोः", base));
         table.add(Vibhakti::Shashthi, format!("{}ोः", base));
         table.add(Vibhakti::Saptami, format!("{}ौ", base));
+        table.sambodhana = format!("{}ो", base); // 7.3.108 ह्रस्वस्य गुणः: हे भानो
 
         Ok(table)
     }
@@ -492,6 +650,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ोः", base));
         table.add(Vibhakti::Shashthi, format!("{}ोः", base));
         table.add(Vibhakti::Saptami, format!("{}ौ", base));
+        table.sambodhana = format!("{}ो", base); // हे धेनो
 
         Ok(table)
     }
@@ -547,38 +706,187 @@ impl MorphologyEngine {
         Ok(table)
     }
 
-    /// Feminine II-stem (दीर्घ ई) singular (e.g., नदी -> नदी, "river")
-    fn decline_feminine_ii_stem_singular(&self, stem: &str) -> Result<DeclensionTable> {
+    /// The model of a masculine or feminine ई-stem, chosen from its
+    /// spelling:
+    ///
+    /// - **नदी** (नदी, वस्तुसूची): a feminine in ङीप्/ङीष्/ङीन्. The case
+    ///   ending सु is dropped after it (6.1.68), so the nominative is नदी.
+    /// - **लक्ष्मी** (अवी, तरी, तन्त्री, लक्ष्मी): feminines not made with ङी,
+    ///   so सु stays (लक्ष्मीः); every other form is a नदी form.
+    /// - **स्त्री** and a feminine compound ending in it: a नदी that takes
+    ///   इयङ् before a vowel (6.4.79): स्त्रियम्, स्त्रियै, स्त्रियः. 6.4.80
+    ///   also allows स्त्रीम्, स्त्रीः; the इयङ् forms are used. `शस्त्री`
+    ///   ("knife", शस्त्र + ङीष्) is a नदी.
+    /// - **इयङ्** (6.4.77): a one-syllable stem (श्री, धी, ह्री, नी); a stem
+    ///   ending in a root with a conjunct (यवक्री, सुश्री: क्री, श्री, प्री,
+    ///   ह्री), since the conjunct must be the root's own; and सुधी (6.4.85 न
+    ///   भूसुधियोः). Such a feminine is not a नदी (1.4.4), so it keeps सु
+    ///   (श्रीः) and the vocative is the nominative; 1.4.5-6 also allow नदी
+    ///   forms (श्रियै, श्रीणाम्), and as for भ्रू the forms without them are
+    ///   used.
+    /// - **यण्** (6.4.82): a root in ई after a prefix or a kāraka, in either
+    ///   gender (ग्रामणी, सेनानी, अग्रणी, उन्नी, प्रणी, निर्णी, प्रधी). After
+    ///   any other first member the vārttika on 6.4.82 gives इयङ्
+    ///   (शुद्धधियौ), so only these are listed.
+    ///
+    /// After the root नी the locative singular is -आम् (7.3.116
+    /// ङेराम्नद्याम्नीभ्यः): ग्रामण्याम्, नियाम्.
+    ///
+    /// Any other masculine is refused: a masculine word in ई is almost always
+    /// the nominative of an इन्-stem (स्वामी, कर्मचारी, मन्त्री), whose forms
+    /// are different (स्वामिनम्). A feminine compound on a root not listed
+    /// here (प्रधी said of a woman, शुद्धधी) is declined as नदी (internal
+    /// issue 0009).
+    fn ii_stem_model(stem: &str, linga: Linga) -> Result<IiModel> {
+        const LAKSHMI: [&str; 4] = ["अवी", "तरी", "तन्त्री", "लक्ष्मी"];
+        const YAN: [&str; 7] = ["ग्रामणी", "सेनानी", "अग्रणी", "उन्नी", "प्रणी", "निर्णी", "प्रधी"];
+        const CONJUNCT_ROOTS: [&str; 4] = ["क्री", "श्री", "प्री", "ह्री"];
+        let feminine = linga == Linga::Feminine;
+        Ok(if feminine && stem.ends_with("स्त्री") && !stem.ends_with("शस्त्री") {
+            IiModel::Stri
+        } else if syllable_count(stem) == 1 {
+            IiModel::Iyan
+        } else if YAN.iter().any(|w| stem.ends_with(w)) {
+            IiModel::Yan
+        } else if stem.ends_with("सुधी") || CONJUNCT_ROOTS.iter().any(|w| stem.ends_with(w)) {
+            IiModel::Iyan
+        } else if feminine && (LAKSHMI.contains(&stem) || stem.ends_with("लक्ष्मी") || stem.ends_with("तन्त्री")) {
+            IiModel::Lakshmi
+        } else if feminine {
+            IiModel::Nadi
+        } else {
+            let base = stem.trim_end_matches('ी');
+            anyhow::bail!(
+                "`{stem}` is not declined as a masculine ई-stem: a masculine word in ई is \
+                 almost always the nominative of an इन्-stem. If it is, declare the stem \
+                 `{base}िन्`. Only a root in ई is \
+                 declined as a masculine ई-stem: one syllable (`नी`), or `ग्रामणी`, \
+                 `सेनानी`, `अग्रणी`, `उन्नी`, `प्रणी`, `निर्णी`, `प्रधी`, `सुधी`, or a \
+                 word ending in `क्री`, `श्री`, `प्री` or `ह्री`"
+            )
+        })
+    }
+
+    /// A masculine or feminine ई-stem: नदी, लक्ष्मी, स्त्री (नदी), श्री and
+    /// सुधी (इयङ्), ग्रामणी (यण्).
+    fn decline_ii_stem(stem: &str, linga: Linga, vachana: Vachana) -> Result<DeclensionTable> {
+        let model = Self::ii_stem_model(stem, linga)?;
         let base = stem.trim_end_matches('ी');
-        let pratipadika = format!("{}ी", base);
-        let mut table = DeclensionTable::new(pratipadika.clone(), Vachana::Eka, Linga::Feminine);
-
-        table.add(Vibhakti::Prathama, pratipadika.clone());
-        table.add(Vibhakti::Dvitiya, format!("{}ीम्", base));
-        table.add(Vibhakti::Tritiya, format!("{}्या", base));
-        table.add(Vibhakti::Chaturthi, format!("{}्यै", base));
-        table.add(Vibhakti::Panchami, format!("{}्याः", base));
-        table.add(Vibhakti::Shashthi, format!("{}्याः", base));
-        table.add(Vibhakti::Saptami, format!("{}्याम्", base));
-
+        // The base before a vowel ending: नद्-, स्त्रिय्-, श्रिय्-, ग्रामण्-.
+        let weak = match model {
+            IiModel::Stri | IiModel::Iyan => format!("{}िय", base),
+            IiModel::Nadi | IiModel::Lakshmi | IiModel::Yan => format!("{}्य", base),
+        };
+        let nadi = matches!(model, IiModel::Nadi | IiModel::Lakshmi | IiModel::Stri);
+        if vachana == Vachana::Dvi {
+            return Ok(Self::dual_table(linga, format!("{}ौ", weak), format!("{}भ्याम्", stem), format!("{}ोः", weak)));
+        }
+        let nominative_singular = if matches!(model, IiModel::Nadi | IiModel::Stri) {
+            stem.to_string()
+        } else {
+            format!("{}ः", stem)
+        };
+        // The accusative keeps ई in नदी and लक्ष्मी (6.1.107, 6.1.102).
+        let (accusative_singular, accusative_plural) = if matches!(model, IiModel::Nadi | IiModel::Lakshmi) {
+            (format!("{}म्", stem), format!("{}ः", stem))
+        } else {
+            (format!("{}म्", weak), format!("{}ः", weak))
+        };
+        let after_ni = stem.ends_with("नी") || stem.ends_with("णी");
+        let rows: [(Vibhakti, String); 7] = match (nadi, vachana) {
+            (true, Vachana::Eka) => [
+                (Vibhakti::Prathama, nominative_singular),
+                (Vibhakti::Dvitiya, accusative_singular),
+                (Vibhakti::Tritiya, format!("{}ा", weak)),
+                (Vibhakti::Chaturthi, format!("{}ै", weak)),
+                (Vibhakti::Panchami, format!("{}ाः", weak)),
+                (Vibhakti::Shashthi, format!("{}ाः", weak)),
+                (Vibhakti::Saptami, format!("{}ाम्", weak)),
+            ],
+            (true, _) => [
+                (Vibhakti::Prathama, format!("{}ः", weak)),
+                (Vibhakti::Dvitiya, accusative_plural),
+                (Vibhakti::Tritiya, format!("{}भिः", stem)),
+                (Vibhakti::Chaturthi, format!("{}भ्यः", stem)),
+                (Vibhakti::Panchami, format!("{}भ्यः", stem)),
+                (Vibhakti::Shashthi, format!("{}नाम्", stem)),
+                (Vibhakti::Saptami, format!("{}षु", stem)),
+            ],
+            (false, Vachana::Eka) => [
+                (Vibhakti::Prathama, nominative_singular),
+                (Vibhakti::Dvitiya, accusative_singular),
+                (Vibhakti::Tritiya, format!("{}ा", weak)),
+                (Vibhakti::Chaturthi, format!("{}े", weak)),
+                (Vibhakti::Panchami, format!("{}ः", weak)),
+                (Vibhakti::Shashthi, format!("{}ः", weak)),
+                (Vibhakti::Saptami, if after_ni { format!("{}ाम्", weak) } else { format!("{}ि", weak) }),
+            ],
+            (false, _) => [
+                (Vibhakti::Prathama, format!("{}ः", weak)),
+                (Vibhakti::Dvitiya, accusative_plural),
+                (Vibhakti::Tritiya, format!("{}भिः", stem)),
+                (Vibhakti::Chaturthi, format!("{}भ्यः", stem)),
+                (Vibhakti::Panchami, format!("{}भ्यः", stem)),
+                (Vibhakti::Shashthi, format!("{}ाम्", weak)),
+                (Vibhakti::Saptami, format!("{}षु", stem)),
+            ],
+        };
+        let mut table = DeclensionTable::new(rows[0].1.clone(), vachana, linga);
+        for (vibhakti, form) in rows {
+            table.add(vibhakti, form);
+        }
+        // A नदी shortens its vowel in the vocative singular (7.3.107 हे नदि,
+        // हे लक्ष्मि, हे स्त्रि); the others keep the nominative (हे श्रीः,
+        // हे ग्रामणीः).
+        if nadi && vachana == Vachana::Eka {
+            table.sambodhana = format!("{}ि", base);
+        }
         Ok(table)
     }
 
-    /// Feminine II-stem plural (e.g., वस्तुसूची -> वस्तुसूचीषु, "inventory")
-    fn decline_feminine_ii_stem_plural(&self, stem: &str) -> Result<DeclensionTable> {
-        let base = stem.trim_end_matches('ी');
-        let pratipadika = format!("{}्यः", base);
-        let mut table = DeclensionTable::new(pratipadika.clone(), Vachana::Bahu, Linga::Feminine);
-
-        table.add(Vibhakti::Prathama, pratipadika.clone());
-        table.add(Vibhakti::Dvitiya, format!("{}ीः", base));
-        table.add(Vibhakti::Tritiya, format!("{}ीभिः", base));
-        table.add(Vibhakti::Chaturthi, format!("{}ीभ्यः", base));
-        table.add(Vibhakti::Panchami, format!("{}ीभ्यः", base));
-        table.add(Vibhakti::Shashthi, format!("{}ीनाम्", base));
-        table.add(Vibhakti::Saptami, format!("{}ीषु", base));
-
-        Ok(table)
+    /// A neuter इ-stem (वारि: वारि, वारिणा, वारिणे, वारिणः, वारिणि; वारीणि,
+    /// वारीणाम्), or a neuter ई-stem, which shortens to इ (1.2.47). अस्थि,
+    /// दधि, सक्थि and अक्षि take अनङ् before a vowel from the instrumental on
+    /// (7.1.75): दध्ना, दध्ने, दध्नः, दध्नि, दध्नोः, दध्नाम्; 6.4.136 also
+    /// allows दधनि, and दध्नि is used. 7.3.108 allows हे वारे as well; the
+    /// vocative is the nominative, as for मधु.
+    fn decline_neuter_i_stem(stem: &str, vachana: Vachana) -> DeclensionTable {
+        // After a first member in अ or आ, अस्थि and अक्षि are spelled -ास्थि,
+        // -ाक्षि (परमास्थि).
+        const ANAN: [&str; 6] = ["अस्थि", "दधि", "सक्थि", "अक्षि", "ास्थि", "ाक्षि"];
+        let base = stem.trim_end_matches(['ि', 'ी']);
+        let short = format!("{}ि", base);
+        let anan = ANAN.iter().any(|w| short.ends_with(w));
+        // The base before a vowel ending from the instrumental on.
+        let oblique = if anan { format!("{}्न", base) } else { format!("{}िन", base) };
+        let rows: [(Vibhakti, String); 7] = match vachana {
+            Vachana::Eka => [
+                (Vibhakti::Prathama, short.clone()),
+                (Vibhakti::Dvitiya, short.clone()),
+                (Vibhakti::Tritiya, format!("{}ा", oblique)),
+                (Vibhakti::Chaturthi, format!("{}े", oblique)),
+                (Vibhakti::Panchami, format!("{}ः", oblique)),
+                (Vibhakti::Shashthi, format!("{}ः", oblique)),
+                (Vibhakti::Saptami, format!("{}ि", oblique)),
+            ],
+            Vachana::Dvi => {
+                return Self::dual_table(Linga::Neuter, format!("{}िनी", base), format!("{}भ्याम्", short), format!("{}ोः", oblique));
+            }
+            Vachana::Bahu => [
+                (Vibhakti::Prathama, format!("{}ीनि", base)),
+                (Vibhakti::Dvitiya, format!("{}ीनि", base)),
+                (Vibhakti::Tritiya, format!("{}भिः", short)),
+                (Vibhakti::Chaturthi, format!("{}भ्यः", short)),
+                (Vibhakti::Panchami, format!("{}भ्यः", short)),
+                (Vibhakti::Shashthi, if anan { format!("{}ाम्", oblique) } else { format!("{}ीनाम्", base) }),
+                (Vibhakti::Saptami, format!("{}षु", short)),
+            ],
+        };
+        let mut table = DeclensionTable::new(rows[0].1.clone(), vachana, Linga::Neuter);
+        for (vibhakti, form) in rows {
+            table.add(vibhakti, form);
+        }
+        table
     }
 
     /// Masculine singular declension (-अः pattern like छात्रः, रामः)
@@ -600,6 +908,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ात्", base));
         table.add(Vibhakti::Shashthi, format!("{}स्य", base));
         table.add(Vibhakti::Saptami, format!("{}े", base));
+        table.sambodhana = base.to_string(); // हे राम
         
         Ok(table)
     }
@@ -639,6 +948,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ायाः", base));
         table.add(Vibhakti::Shashthi, format!("{}ायाः", base));
         table.add(Vibhakti::Saptami, format!("{}ायाम्", base));
+        table.sambodhana = format!("{}े", base); // 7.3.106 सम्बुद्धौ च: हे लते
         
         Ok(table)
     }
@@ -674,6 +984,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ात्", stem));
         table.add(Vibhakti::Shashthi, format!("{}स्य", stem));
         table.add(Vibhakti::Saptami, format!("{}े", stem));
+        table.sambodhana = stem.to_string(); // हे फल
         Ok(table)
     }
 
@@ -701,6 +1012,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ेः", base));
         table.add(Vibhakti::Shashthi, format!("{}ेः", base));
         table.add(Vibhakti::Saptami, format!("{}ौ", base));
+        table.sambodhana = format!("{}े", base); // 7.3.108: हे अग्ने
         table
     }
 
@@ -731,6 +1043,7 @@ impl MorphologyEngine {
         table.add(Vibhakti::Panchami, format!("{}ेः", base));
         table.add(Vibhakti::Shashthi, format!("{}ेः", base));
         table.add(Vibhakti::Saptami, format!("{}ौ", base));
+        table.sambodhana = format!("{}े", base); // हे मते
         table
     }
 
@@ -789,6 +1102,144 @@ impl MorphologyEngine {
         table.add(Vibhakti::Shashthi, format!("{}ाम्", weak));
         table.add(Vibhakti::Saptami, format!("{}सु", middle));
         table
+    }
+}
+
+#[cfg(test)]
+mod uu_stem_tests {
+    use super::*;
+
+    /// nom, acc, ins, dat, abl, gen, loc, voc of one number.
+    fn row(engine: &mut MorphologyEngine, stem: &str, linga: Linga, vachana: Vachana) -> Vec<String> {
+        let t = engine.decline_with_gender(stem, linga, vachana).unwrap();
+        let mut out: Vec<String> = [
+            Vibhakti::Prathama, Vibhakti::Dvitiya, Vibhakti::Tritiya, Vibhakti::Chaturthi,
+            Vibhakti::Panchami, Vibhakti::Shashthi, Vibhakti::Saptami,
+        ]
+        .iter()
+        .map(|v| t.forms[v].clone())
+        .collect();
+        out.push(t.sambodhana.clone());
+        out
+    }
+
+    /// Every ऊ-stem model, all 24 forms, as reviewed against SK (2026-12-09).
+    #[test]
+    fn every_uu_stem_model() {
+        use Linga::*;
+        use Vachana::*;
+        let mut e = MorphologyEngine::new().unwrap();
+        let cases: &[(&str, Linga, Vachana, &str)] = &[
+            ("वधू", Feminine, Eka, "वधूः वधूम् वध्वा वध्वै वध्वाः वध्वाः वध्वाम् वधु"),
+            ("वधू", Feminine, Dvi, "वध्वौ वध्वौ वधूभ्याम् वधूभ्याम् वधूभ्याम् वध्वोः वध्वोः वध्वौ"),
+            ("वधू", Feminine, Bahu, "वध्वः वधूः वधूभिः वधूभ्यः वधूभ्यः वधूनाम् वधूषु वध्वः"),
+            ("श्वश्रू", Feminine, Bahu, "श्वश्र्वः श्वश्रूः श्वश्रूभिः श्वश्रूभ्यः श्वश्रूभ्यः श्वश्रूणाम् श्वश्रूषु श्वश्र्वः"),
+            ("पुनर्भू", Feminine, Eka, "पुनर्भूः पुनर्भ्वम् पुनर्भ्वा पुनर्भ्वै पुनर्भ्वाः पुनर्भ्वाः पुनर्भ्वाम् पुनर्भु"),
+            ("पुनर्भू", Feminine, Bahu, "पुनर्भ्वः पुनर्भ्वः पुनर्भूभिः पुनर्भूभ्यः पुनर्भूभ्यः पुनर्भूणाम् पुनर्भूषु पुनर्भ्वः"),
+            ("भ्रू", Feminine, Eka, "भ्रूः भ्रुवम् भ्रुवा भ्रुवे भ्रुवः भ्रुवः भ्रुवि भ्रूः"),
+            ("सुभ्रू", Feminine, Eka, "सुभ्रूः सुभ्रुवम् सुभ्रुवा सुभ्रुवे सुभ्रुवः सुभ्रुवः सुभ्रुवि सुभ्रूः"),
+            ("भ्रू", Feminine, Bahu, "भ्रुवः भ्रुवः भ्रूभिः भ्रूभ्यः भ्रूभ्यः भ्रुवाम् भ्रूषु भ्रुवः"),
+            ("खलपू", Masculine, Eka, "खलपूः खलप्वम् खलप्वा खलप्वे खलप्वः खलप्वः खलप्वि खलपूः"),
+            ("खलपू", Masculine, Dvi, "खलप्वौ खलप्वौ खलपूभ्याम् खलपूभ्याम् खलपूभ्याम् खलप्वोः खलप्वोः खलप्वौ"),
+            ("खलपू", Masculine, Bahu, "खलप्वः खलप्वः खलपूभिः खलपूभ्यः खलपूभ्यः खलप्वाम् खलपूषु खलप्वः"),
+            ("वर्षाभू", Masculine, Eka, "वर्षाभूः वर्षाभ्वम् वर्षाभ्वा वर्षाभ्वे वर्षाभ्वः वर्षाभ्वः वर्षाभ्वि वर्षाभूः"),
+            ("स्वयम्भू", Masculine, Eka, "स्वयम्भूः स्वयम्भुवम् स्वयम्भुवा स्वयम्भुवे स्वयम्भुवः स्वयम्भुवः स्वयम्भुवि स्वयम्भूः"),
+            ("स्वयम्भू", Masculine, Bahu, "स्वयम्भुवः स्वयम्भुवः स्वयम्भूभिः स्वयम्भूभ्यः स्वयम्भूभ्यः स्वयम्भुवाम् स्वयम्भूषु स्वयम्भुवः"),
+            ("लू", Masculine, Eka, "लूः लुवम् लुवा लुवे लुवः लुवः लुवि लूः"),
+            ("कटप्रू", Masculine, Eka, "कटप्रूः कटप्रुवम् कटप्रुवा कटप्रुवे कटप्रुवः कटप्रुवः कटप्रुवि कटप्रूः"),
+            ("खलपू", Neuter, Eka, "खलपु खलपु खलपुना खलपुने खलपुनः खलपुनः खलपुनि खलपु"),
+        ];
+        for (stem, linga, vachana, expected) in cases {
+            let got = row(&mut e, stem, *linga, *vachana).join(" ");
+            assert_eq!(&got, expected, "{} {:?} {:?}", stem, linga, vachana);
+        }
+    }
+
+    /// Every ई-stem model and the neuter इ-stems, all 24 forms (internal
+    /// issue 0009).
+    #[test]
+    fn every_ii_stem_model() {
+        use Linga::*;
+        use Vachana::*;
+        let mut e = MorphologyEngine::new().unwrap();
+        let cases: &[(&str, Linga, Vachana, &str)] = &[
+            ("नदी", Feminine, Eka, "नदी नदीम् नद्या नद्यै नद्याः नद्याः नद्याम् नदि"),
+            ("नदी", Feminine, Dvi, "नद्यौ नद्यौ नदीभ्याम् नदीभ्याम् नदीभ्याम् नद्योः नद्योः नद्यौ"),
+            ("नदी", Feminine, Bahu, "नद्यः नदीः नदीभिः नदीभ्यः नदीभ्यः नदीनाम् नदीषु नद्यः"),
+            ("लक्ष्मी", Feminine, Eka, "लक्ष्मीः लक्ष्मीम् लक्ष्म्या लक्ष्म्यै लक्ष्म्याः लक्ष्म्याः लक्ष्म्याम् लक्ष्मि"),
+            ("लक्ष्मी", Feminine, Bahu, "लक्ष्म्यः लक्ष्मीः लक्ष्मीभिः लक्ष्मीभ्यः लक्ष्मीभ्यः लक्ष्मीणाम् लक्ष्मीषु लक्ष्म्यः"),
+            ("तन्त्री", Feminine, Eka, "तन्त्रीः तन्त्रीम् तन्त्र्या तन्त्र्यै तन्त्र्याः तन्त्र्याः तन्त्र्याम् तन्त्रि"),
+            ("स्त्री", Feminine, Eka, "स्त्री स्त्रियम् स्त्रिया स्त्रियै स्त्रियाः स्त्रियाः स्त्रियाम् स्त्रि"),
+            ("स्त्री", Feminine, Dvi, "स्त्रियौ स्त्रियौ स्त्रीभ्याम् स्त्रीभ्याम् स्त्रीभ्याम् स्त्रियोः स्त्रियोः स्त्रियौ"),
+            ("स्त्री", Feminine, Bahu, "स्त्रियः स्त्रियः स्त्रीभिः स्त्रीभ्यः स्त्रीभ्यः स्त्रीणाम् स्त्रीषु स्त्रियः"),
+            ("श्री", Feminine, Eka, "श्रीः श्रियम् श्रिया श्रिये श्रियः श्रियः श्रियि श्रीः"),
+            ("श्री", Feminine, Dvi, "श्रियौ श्रियौ श्रीभ्याम् श्रीभ्याम् श्रीभ्याम् श्रियोः श्रियोः श्रियौ"),
+            ("श्री", Feminine, Bahu, "श्रियः श्रियः श्रीभिः श्रीभ्यः श्रीभ्यः श्रियाम् श्रीषु श्रियः"),
+            ("धी", Feminine, Eka, "धीः धियम् धिया धिये धियः धियः धियि धीः"),
+            ("नी", Masculine, Eka, "नीः नियम् निया निये नियः नियः नियाम् नीः"),
+            ("नी", Masculine, Bahu, "नियः नियः नीभिः नीभ्यः नीभ्यः नियाम् नीषु नियः"),
+            ("ग्रामणी", Masculine, Eka, "ग्रामणीः ग्रामण्यम् ग्रामण्या ग्रामण्ये ग्रामण्यः ग्रामण्यः ग्रामण्याम् ग्रामणीः"),
+            ("ग्रामणी", Masculine, Dvi, "ग्रामण्यौ ग्रामण्यौ ग्रामणीभ्याम् ग्रामणीभ्याम् ग्रामणीभ्याम् ग्रामण्योः ग्रामण्योः ग्रामण्यौ"),
+            ("ग्रामणी", Masculine, Bahu, "ग्रामण्यः ग्रामण्यः ग्रामणीभिः ग्रामणीभ्यः ग्रामणीभ्यः ग्रामण्याम् ग्रामणीषु ग्रामण्यः"),
+            ("सेनानी", Masculine, Eka, "सेनानीः सेनान्यम् सेनान्या सेनान्ये सेनान्यः सेनान्यः सेनान्याम् सेनानीः"),
+            ("प्रधी", Masculine, Eka, "प्रधीः प्रध्यम् प्रध्या प्रध्ये प्रध्यः प्रध्यः प्रध्यि प्रधीः"),
+            ("सुधी", Masculine, Eka, "सुधीः सुधियम् सुधिया सुधिये सुधियः सुधियः सुधियि सुधीः"),
+            ("सुधी", Masculine, Bahu, "सुधियः सुधियः सुधीभिः सुधीभ्यः सुधीभ्यः सुधियाम् सुधीषु सुधियः"),
+            ("यवक्री", Masculine, Eka, "यवक्रीः यवक्रियम् यवक्रिया यवक्रिये यवक्रियः यवक्रियः यवक्रियि यवक्रीः"),
+            ("वारि", Neuter, Eka, "वारि वारि वारिणा वारिणे वारिणः वारिणः वारिणि वारि"),
+            ("वारि", Neuter, Dvi, "वारिणी वारिणी वारिभ्याम् वारिभ्याम् वारिभ्याम् वारिणोः वारिणोः वारिणी"),
+            ("वारि", Neuter, Bahu, "वारीणि वारीणि वारिभिः वारिभ्यः वारिभ्यः वारीणाम् वारिषु वारीणि"),
+            ("दधि", Neuter, Eka, "दधि दधि दध्ना दध्ने दध्नः दध्नः दध्नि दधि"),
+            ("दधि", Neuter, Dvi, "दधिनी दधिनी दधिभ्याम् दधिभ्याम् दधिभ्याम् दध्नोः दध्नोः दधिनी"),
+            ("दधि", Neuter, Bahu, "दधीनि दधीनि दधिभिः दधिभ्यः दधिभ्यः दध्नाम् दधिषु दधीनि"),
+            ("अक्षि", Neuter, Eka, "अक्षि अक्षि अक्ष्णा अक्ष्णे अक्ष्णः अक्ष्णः अक्ष्णि अक्षि"),
+            ("ग्रामणी", Neuter, Eka, "ग्रामणि ग्रामणि ग्रामणिना ग्रामणिने ग्रामणिनः ग्रामणिनः ग्रामणिनि ग्रामणि"),
+            // The conjunct of उन्नी is not the root's: यण् (Kāśikā on 6.4.77).
+            ("उन्नी", Masculine, Eka, "उन्नीः उन्न्यम् उन्न्या उन्न्ये उन्न्यः उन्न्यः उन्न्याम् उन्नीः"),
+            // A feminine root-noun is not a नदी (1.4.4).
+            ("सुश्री", Feminine, Eka, "सुश्रीः सुश्रियम् सुश्रिया सुश्रिये सुश्रियः सुश्रियः सुश्रियि सुश्रीः"),
+            ("ग्रामणी", Feminine, Eka, "ग्रामणीः ग्रामण्यम् ग्रामण्या ग्रामण्ये ग्रामण्यः ग्रामण्यः ग्रामण्याम् ग्रामणीः"),
+            // शस्त्र + ङीष्, not a compound in स्त्री.
+            ("शस्त्री", Feminine, Eka, "शस्त्री शस्त्रीम् शस्त्र्या शस्त्र्यै शस्त्र्याः शस्त्र्याः शस्त्र्याम् शस्त्रि"),
+            ("परमास्थि", Neuter, Eka, "परमास्थि परमास्थि परमास्थ्ना परमास्थ्ने परमास्थ्नः परमास्थ्नः परमास्थ्नि परमास्थि"),
+        ];
+        for (stem, linga, vachana, expected) in cases {
+            let got = row(&mut e, stem, *linga, *vachana).join(" ");
+            assert_eq!(&got, expected, "{} {:?} {:?}", stem, linga, vachana);
+        }
+    }
+
+    /// A masculine in ई that is not a root is refused with the इन्-stem to
+    /// declare, never declined as a root (स्वाम्यम् for स्वामिनम्).
+    #[test]
+    fn masculine_ii_stem_that_is_not_a_root_is_refused() {
+        let mut e = MorphologyEngine::new().unwrap();
+        for stem in ["स्वामी", "कर्मचारी", "मन्त्री", "धनी", "शुद्धधी"] {
+            let err = e.decline_with_gender(stem, Linga::Masculine, Vachana::Eka).unwrap_err().to_string();
+            let base = stem.trim_end_matches('ी');
+            assert!(err.contains(&format!("`{}िन्`", base)), "{}: {}", stem, err);
+        }
+    }
+
+    /// The vocative singular of every other paradigm.
+    #[test]
+    fn vocatives() {
+        use Linga::*;
+        let mut e = MorphologyEngine::new().unwrap();
+        for (stem, linga, voc) in [
+            ("राम", Masculine, "राम"), ("फल", Neuter, "फल"), ("लता", Feminine, "लते"),
+            ("अग्नि", Masculine, "अग्ने"), ("मति", Feminine, "मते"), ("नदी", Feminine, "नदि"),
+            ("भानु", Masculine, "भानो"), ("धेनु", Feminine, "धेनो"), ("मधु", Neuter, "मधु"),
+            ("कर्तृ", Masculine, "कर्तः"), ("स्वामिन्", Masculine, "स्वामिन्"), ("नामन्", Neuter, "नाम"),
+        ] {
+            let t = e.decline_with_gender(stem, linga, Vachana::Eka).unwrap();
+            assert_eq!(t.sambodhana, voc, "{}", stem);
+            // Dual and plural vocatives are the nominative.
+            for v in [Vachana::Dvi, Vachana::Bahu] {
+                let t = e.decline_with_gender(stem, linga, v).unwrap();
+                assert_eq!(t.sambodhana, t.forms[&Vibhakti::Prathama], "{} {:?}", stem, v);
+            }
+        }
     }
 }
 
@@ -1034,8 +1485,7 @@ mod tests {
 
     #[test]
     fn test_feminine_ii_stem_declension_singular() {
-        let engine = MorphologyEngine::new().unwrap();
-        let table = engine.decline_feminine_ii_stem_singular("नदी").unwrap();
+        let table = MorphologyEngine::decline_ii_stem("नदी", Linga::Feminine, Vachana::Eka).unwrap();
 
         assert_eq!(table.forms.get(&Vibhakti::Prathama).unwrap(), "नदी");
         assert_eq!(table.forms.get(&Vibhakti::Dvitiya).unwrap(), "नदीम्");
@@ -1048,9 +1498,8 @@ mod tests {
 
     #[test]
     fn test_feminine_ii_stem_declension_plural() {
-        let engine = MorphologyEngine::new().unwrap();
         // वस्तुसूची (inventory).
-        let table = engine.decline_feminine_ii_stem_plural("वस्तुसूची").unwrap();
+        let table = MorphologyEngine::decline_ii_stem("वस्तुसूची", Linga::Feminine, Vachana::Bahu).unwrap();
 
         assert_eq!(table.forms.get(&Vibhakti::Prathama).unwrap(), "वस्तुसूच्यः");
         assert_eq!(table.forms.get(&Vibhakti::Dvitiya).unwrap(), "वस्तुसूचीः");

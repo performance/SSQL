@@ -148,6 +148,11 @@ type, the type of the column it is compared with or given to.
 
 - Only Devanagari is used, except inside quoted string literals; numbers are
   Devanagari digits.
+- A nasal may be typed as an anusvāra. The compiler reads an anusvāra before
+  a stop as that stop's nasal, and one at the end of a word as `म्`, so a
+  word typed either way is the same word. Names the compiler reports (such
+  as `parameters`) are in the standard spelling (`सङ्ख्या`, `शीर्षकम्`), and
+  `ssql.standard_spelling(word)` gives it.
 - `।` ends every statement.
 - There are no parentheses: grouping that changes the meaning is written
   `यत् … इति`.

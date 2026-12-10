@@ -19,10 +19,15 @@ export function compile_ssql_wasm(source: string, schema_source: string, dialect
  */
 export function format_ssql_wasm(source: string): string;
 
+export function lint_ssql_wasm(source: string): string;
+
 /**
  * Run the SSQL style and linguistic purity linter (`--lint`) and return JSON diagnostics.
+ * A word in the standard spelling of its nasals (`संख्या` → `सङ्ख्या`, <!-- lexicon-allow -->
+ * `शीर्षकं` → `शीर्षकम्`): the spelling the compiler reads, and the one it <!-- lexicon-allow -->
+ * uses for names it reports, such as `parameters`.
  */
-export function lint_ssql_wasm(source: string): string;
+export function standard_spelling_wasm(word: string): string;
 
 /**
  * Reverse-transpile standard SQL into idiomatic SSQL (`--from-sql`) using the active `schema.सं`.
@@ -36,6 +41,7 @@ export interface InitOutput {
     readonly compile_ssql_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly format_ssql_wasm: (a: number, b: number, c: number) => void;
     readonly lint_ssql_wasm: (a: number, b: number, c: number) => void;
+    readonly standard_spelling_wasm: (a: number, b: number, c: number) => void;
     readonly transpile_sql_to_ssql_wasm: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export: (a: number, b: number) => number;

@@ -6,9 +6,10 @@
 //!   identifier aliases (`"..." इति आख्या`) and recommends Devanagari (`०-९`).
 //! - `LINT-002 (legacy-parentheses)`: Detects ASCII parentheses `(` or `)` in
 //!   SSQL statements and recommends `यत् ... इति` or clause-level markers.
-//! - `LINT-003 (anusvara-halanta)`: Detects word-final anusvāra `ं` on keywords
-//!   or neuter nominative/accusative forms (e.g., `सर्वं`, `पुस्तकं`, `आह्रियतां`)
-//!   where explicit halanta `म्` (`सर्वम्`, `पुस्तकम्`, `आह्रियताम्`) is canonical.
+//! - `LINT-003 (standard-spelling)`, a note: a word written with an anusvāra
+//!   where the standard spelling has `म्` or a class nasal (`शीर्षकं` → <!-- lexicon-allow -->
+//!   `शीर्षकम्`, `संख्या` → `सङ्ख्या`). The compiler reads both spellings the <!-- lexicon-allow -->
+//!   same (internal issue 0002), so this is never a warning.
 //! - `LINT-004 (missing-purnadanda)`: Detects statements that do not end with
 //!   the Devanagari Pūrṇadaṇḍa (`।`).
 
@@ -16,12 +17,24 @@ use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LintSeverity {
+    /// Something to change.
+    Warning,
+    /// Information only: the source is fine as it is.
+    Note,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LintDiagnostic {
     pub code: &'static str,
     pub line: usize,
     pub message: String,
     pub suggestion: String,
+    pub severity: LintSeverity,
+    /// Byte range in the source of exactly what the diagnostic is about,
+    /// when it is about one word; `None` means the whole line.
+    pub span: Option<(usize, usize)>,
 }
 
 impl std::fmt::Display for LintDiagnostic {
@@ -66,6 +79,8 @@ pub fn lint_ssql_source(source: &str) -> Vec<LintDiagnostic> {
                 message: "ASCII numerals (0-9) found in SSQL code; use Devanagari numerals (०-९)."
                     .to_string(),
                 suggestion: fixed,
+                severity: LintSeverity::Warning,
+                span: None,
             });
         }
 
@@ -78,26 +93,25 @@ pub fn lint_ssql_source(source: &str) -> Vec<LintDiagnostic> {
                 suggestion: code_part
                     .replace('(', "यत् ")
                     .replace(')', " इति"),
+                severity: LintSeverity::Warning,
+                span: None,
             });
         }
+    }
 
-        // LINT-003: Check for word-final anusvāra 'ं' on tokens outside quotes
-        for token in unquoted.split_whitespace() {
-            let clean_tok = token.trim_end_matches('।');
-            if clean_tok.ends_with('ं') {
-                let mut canonical = clean_tok[..clean_tok.len() - 'ं'.len_utf8()].to_string();
-                canonical.push_str("म्");
-                diagnostics.push(LintDiagnostic {
-                    code: "LINT-003",
-                    line: line_no,
-                    message: format!(
-                        "Word-final anusvāra in '{}' should use explicit halanta 'म्' for canonical Pāṇinian padapāṭha style.",
-                        clean_tok
-                    ),
-                    suggestion: canonical,
-                });
-            }
-        }
+    // LINT-003: words in a spelling other than the standard one (a note).
+    for note in crate::lexicon::nonstandard_spellings(source) {
+        diagnostics.push(LintDiagnostic {
+            code: "LINT-003",
+            line: source[..note.start].matches('\n').count() + 1,
+            message: format!(
+                "`{}` is written `{}` in the standard spelling; both compile the same.",
+                note.typed, note.standard
+            ),
+            suggestion: note.standard,
+            severity: LintSeverity::Note,
+            span: Some((note.start, note.end)),
+        });
     }
 
     // LINT-004: Ensure the final statement terminates with Pūrṇadaṇḍa (।)
@@ -107,6 +121,8 @@ pub fn lint_ssql_source(source: &str) -> Vec<LintDiagnostic> {
             line: last_non_comment_line.0,
             message: "SSQL statement does not end with Pūrṇadaṇḍa ('।').".to_string(),
             suggestion: format!("{} ।", last_non_comment_line.1),
+            severity: LintSeverity::Warning,
+            span: None,
         });
     }
 
@@ -120,7 +136,11 @@ fn strip_line_comment(line: &str) -> &str {
     while i < bytes.len() {
         if bytes[i] == b'"' {
             in_quotes = !in_quotes;
-        } else if !in_quotes && i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+        } else if !in_quotes
+            && i + 1 < bytes.len()
+            && ((bytes[i] == b'/' && bytes[i + 1] == b'/') || (bytes[i] == b'-' && bytes[i + 1] == b'-'))
+        {
+            // `--` and `//` both start a comment (Constitution §4).
             return &line[..i];
         }
         i += 1;
@@ -140,4 +160,25 @@ fn strip_quoted_strings(line: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spelling_notes_name_each_word_exactly() {
+        let src = "-- संख्या in a comment\nपुस्तकेभ्यः शीर्षकं च मूल्यम् च \"संख्या\" इति आख्या आह्रियेतां ।"; // lexicon-allow
+        let notes: Vec<_> = lint_ssql_source(src).into_iter().filter(|d| d.code == "LINT-003").collect();
+        let words: Vec<&str> = notes.iter().map(|d| &src[d.span.unwrap().0..d.span.unwrap().1]).collect();
+        assert_eq!(words, ["शीर्षकं", "आह्रियेतां"]); // lexicon-allow
+        assert!(notes.iter().all(|d| d.severity == LintSeverity::Note && d.line == 2));
+        assert_eq!(notes[0].suggestion, "शीर्षकम्");
+    }
+
+    #[test]
+    fn a_double_dash_comment_is_not_linted() {
+        let src = "-- 20 (old)\nपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।\n-- the end";
+        assert!(lint_ssql_source(src).is_empty(), "{:?}", lint_ssql_source(src));
+    }
 }

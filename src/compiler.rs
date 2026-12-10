@@ -183,7 +183,6 @@ fn normalize_udf_select_columns(ast: &mut crate::ast::AstNode, schema: &Schema) 
                 .name
                 .pratipadika
                 .trim_end_matches("म्")
-                .trim_end_matches('ं')
                 .trim_end_matches('ः')
                 .to_string();
             arity_map.insert(f.name.text.clone(), p);
@@ -210,7 +209,6 @@ fn normalize_udf_select_columns(ast: &mut crate::ast::AstNode, schema: &Schema) 
                 let has_named = args.iter().any(|a| matches!(a, crate::ast::Expression::NamedArg { .. }));
                 let clean = name
                     .trim_end_matches("म्")
-                    .trim_end_matches('ं')
                     .trim_end_matches('ः');
                 let expected = arity_map
                     .get(name.as_str())
@@ -492,7 +490,9 @@ impl Compiler {
         let parser_tokens = convert_vibhakti_tokens(enriched_tokens);
         
         let ast = parse(parser_tokens).map_err(|errors| {
-            anyhow::anyhow!("Schema Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len()))
+            crate::declaration_check::keyword_used_as_name(source)
+                .map(|m| anyhow::anyhow!("Schema Parse errors: {}", offsets_to_line_col(&m, source)))
+                .unwrap_or_else(|| anyhow::anyhow!("Schema Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
         })?;
         
         let mut ddl_stmts = Vec::new();
@@ -520,7 +520,68 @@ impl Compiler {
     }
 
     /// Compile string helper that also handles artifact dumping if path is provided
-    pub fn compile_string_with_path(&mut self, source: &str, _source_path: &Path) -> Result<String> {
+    /// Compile `source`. When it fails, the error also names each word that
+    /// would be an SSQL word with a final virāma (`शीर्षकम` → `शीर्षकम्`), as a
+    /// hint (internal issue 0002); a source that compiles is never touched.
+    pub fn compile_string_with_path(&mut self, source: &str, source_path: &Path) -> Result<String> {
+        self.compile_string_with_path_unhinted(source, source_path).map_err(|e| {
+            let hints: Vec<String> = self
+                .missing_virama_suggestions(source)
+                .into_iter()
+                .map(|s| {
+                    format!(
+                        "Hint: `{}` at byte offset {} is not an SSQL word here, but `{}` is; did you mean `{}`, with a virāma?",
+                        s.typed, s.start, s.suggested, s.suggested
+                    )
+                })
+                .collect();
+            if hints.is_empty() {
+                e
+            } else {
+                anyhow::anyhow!("{:#}\n{}", e, hints.join("\n"))
+            }
+        })
+    }
+
+    /// Words of `source` that end in a consonant with its inherent अ, are
+    /// not an SSQL word as written, and are one with a final virāma: a
+    /// keyword or built-in name, a form of a table or column in the schema,
+    /// or a name the source declares (`… इति आख्या`, `… इति बाह्या सञ्ज्ञा`).
+    /// `पूरक` gets no suggestion, since `पूरक्` is not an SSQL word. Quoted
+    /// text is never looked at.
+    pub fn missing_virama_suggestions(&self, source: &str) -> Vec<ViramaSuggestion> {
+        use crate::annotator::TokenType;
+        let Ok(tokens) = crate::lexer::tokenize(source) else { return Vec::new() };
+        let vocabulary: std::collections::HashSet<&str> = crate::vocabulary().into_iter().collect();
+        let declared: std::collections::HashSet<&str> = tokens
+            .windows(3)
+            .filter(|w| {
+                w[1].text == "इति"
+                    && (w[2].text == "आख्या" || w[2].text == "बाह्या")
+                    && matches!(w[0].token_type, TokenType::Identifier)
+            })
+            .map(|w| w[0].text.as_str())
+            .collect();
+        let known = |word: &str| {
+            vocabulary.contains(word) || declared.contains(word) || self.schema.resolve_pratipadika(word).is_some()
+        };
+        let ends_in_inherent_a = |word: &str| word.chars().last().is_some_and(|c| ('\u{0915}'..='\u{0939}').contains(&c));
+        let mut seen = std::collections::HashSet::new();
+        tokens
+            .iter()
+            .filter(|t| matches!(t.token_type, TokenType::Identifier) && ends_in_inherent_a(&t.text))
+            .filter(|t| !known(&t.text) && known(&format!("{}\u{094D}", t.text)))
+            .filter(|t| seen.insert(t.position))
+            .map(|t| ViramaSuggestion {
+                start: t.position,
+                end: t.position + t.source_len,
+                typed: t.text.clone(),
+                suggested: format!("{}\u{094D}", t.text),
+            })
+            .collect()
+    }
+
+    fn compile_string_with_path_unhinted(&mut self, source: &str, _source_path: &Path) -> Result<String> {
         use crate::lexer::tokenize;
         use crate::ssql_parser::{convert_vibhakti_tokens, parse};
         use crate::ast_codegen::AstCodeGen;
@@ -615,7 +676,9 @@ impl Compiler {
 
         let mut ast = crate::ssql_parser::parse_checked(parser_tokens)
             .map_err(|errors| {
-                anyhow::anyhow!("Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len()))
+                crate::declaration_check::keyword_used_as_name(source)
+                    .map(|m| anyhow::anyhow!("Parse errors: {}", m))
+                    .unwrap_or_else(|| anyhow::anyhow!("Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
             })?;
 
         normalize_udf_select_columns(&mut ast, &self.schema);
@@ -870,7 +933,9 @@ impl Compiler {
         // 3. Parse
         let ast = parse(parser_tokens)
             .map_err(|errors| {
-                anyhow::anyhow!("Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len()))
+                crate::declaration_check::keyword_used_as_name(source)
+                    .map(|m| anyhow::anyhow!("Parse errors: {}", m))
+                    .unwrap_or_else(|| anyhow::anyhow!("Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
             })?;
             
         // 4. Collect Symbols
@@ -1122,6 +1187,17 @@ pub(crate) fn spans_to_offsets(message: &str, positions: &[usize], source_len: u
     }
     out.push_str(rest);
     out
+}
+
+/// A word written without the final virāma that would make it an SSQL
+/// word (`Compiler::missing_virama_suggestions`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViramaSuggestion {
+    /// Byte range of the word in the source.
+    pub start: usize,
+    pub end: usize,
+    pub typed: String,
+    pub suggested: String,
 }
 
 /// Replace each "byte offset N" in a message with "line L, column C" of

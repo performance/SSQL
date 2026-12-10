@@ -128,7 +128,7 @@ pub(crate) fn parse_delete_statement<'a>(
 
 pub(crate) fn parse_update_target<'a>() -> impl Parser<'a, &'a [Token], Identifier, extra::Err<Rich<'a, Token>>> + Clone {
     any().try_map(|tok, span: SimpleSpan| match tok {
-        Token::Saptami { text, vachana, pratipadika } => Ok(Identifier {
+        Token::Saptami { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
                 vibhakti: Vibhakti::Saptami,

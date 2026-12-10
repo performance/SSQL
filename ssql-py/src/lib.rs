@@ -124,10 +124,20 @@ impl Compiler {
     }
 }
 
+/// A word in the standard spelling of its nasals: an anusvāra before a stop
+/// becomes that stop's nasal, and a final one म्. The compiler reads every
+/// word this way, and reports names (such as `parameters`) in this
+/// spelling, so an application can key its values by it.
+#[pyfunction]
+fn standard_spelling(word: &str) -> String {
+    ssql_compiler::lexicon::standard_spelling(word).into_owned()
+}
+
 #[pymodule]
 fn ssql(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Compiler>()?;
     m.add_class::<CompilationResult>()?;
+    m.add_function(wrap_pyfunction!(standard_spelling, m)?)?;
     m.add("CompileError", m.py().get_type::<CompileError>())?;
     Ok(())
 }
