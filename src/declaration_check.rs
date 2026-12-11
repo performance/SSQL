@@ -158,14 +158,19 @@ pub fn keyword_used_as_name(source: &str) -> Option<String> {
     None
 }
 
-/// Why a table or a named query (CTE) is never declared dual, and what to
-/// declare instead. The dual says exactly two (`ग्रन्थौ`, "the two books"),
-/// and a table names a class of rows, however many it holds; the plural does
-/// that even for one (1.2.58 जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्). A word
-/// whose sense is a pair is no exception: `दम्पती` is one couple, a table of
-/// couples `दम्पतयः`. The dual stays for what is two: two columns
-/// (`आह्रियेताम्`), a range's two bounds (`इत्यनयोः`).
-pub fn dual_declaration_problem(stem: &str, gender: Linga, morph: &mut MorphologyEngine) -> String {
+/// Why a table or a named query (CTE) is declared plural, and what to declare
+/// instead. A table names a collection of rows; the plural names the class
+/// itself, which is one (1.2.58 जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्),
+/// so it holds however many rows there are, and it is the one number a
+/// collection is read in (owner, 2026-12-10, internal issue 0011). A named
+/// query that gives one value is the exception: it is singular, and the
+/// validator checks that it gives one (`Validator::single_value_problem`). The singular is one row (the
+/// genitive before a column, `पुस्तकस्य शीर्षकम्`); the dual says exactly two
+/// (`ग्रन्थौ`, "the two books"; issue 0010). A word whose sense is a pair is no
+/// exception: `दम्पती` is one couple, a table of couples `दम्पतयः`. Name a
+/// collection by its rows (`उत्तमच्छात्राः`), not by a word for a container
+/// (`उत्तमपटलम्`), whose plural would mean several tables.
+pub fn collection_declaration_problem(stem: &str, gender: Linga, number: Vachana, morph: &mut MorphologyEngine) -> String {
     let gender_word = match gender {
         Linga::Masculine => "पुंलिङ्गम्",
         Linga::Feminine => "स्त्रीलिङ्गम्",
@@ -179,10 +184,12 @@ pub fn dual_declaration_problem(stem: &str, gender: Linga, morph: &mut Morpholog
         Some(plural) => format!("`{} … {} इति {} बहुवचनम्`", plural, stem, gender_word),
         None => "`बहुवचनम्`".to_string(),
     };
-    format!(
-        "declared dual, but the dual says exactly two, and a table or named query names a class of rows, however many it holds; declare it plural: {}",
-        instead
-    )
+    let why = if number == Vachana::Dvi {
+        "declared dual, but the dual says exactly two, and a table or named query names a collection of rows, however many it holds"
+    } else {
+        "declared singular, but a table or named query names a collection of rows, however many it holds (its singular is one row)"
+    };
+    format!("{}; declare it plural, named by its rows (not by a word for a container, such as `पटलम्` or `सारः`): {}", why, instead)
 }
 
 /// Every (stem, gender) pair declared in `source`, for corpus-wide
@@ -232,8 +239,12 @@ pub fn check_declarations(source: &str) -> Vec<DeclarationFinding> {
             push("name or stem contains non-Devanagari characters (use a compound, not `_`)".to_string());
             continue;
         }
-        if d.number == Vachana::Dvi && d.kind != DeclarationKind::Column {
-            push(dual_declaration_problem(&d.stem, d.gender, &mut morph));
+        // A table is plural; a named query is plural, or singular when it
+        // names one value (`मूल्यमाध्यम्`), which the validator checks.
+        if (d.kind == DeclarationKind::Table && d.number != Vachana::Bahu)
+            || (d.kind == DeclarationKind::Cte && d.number == Vachana::Dvi)
+        {
+            push(collection_declaration_problem(&d.stem, d.gender, d.number, &mut morph));
             continue;
         }
         // There are no feminine अ-stems; the morphology would quietly decline

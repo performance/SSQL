@@ -50,7 +50,7 @@ SELECT books.title, authors.name FROM books LEFT JOIN authors ON books.author_id
 
 ### Self-Joins with CTEs (`आख्या`)
 
-Because SSQL qualifies columns using the genitive case (षष्ठी विभक्तिः) of the table stem rather than dot-notation, self-joins define a named CTE (`आख्या`) for the second role (e.g., `वरिष्ठ`, "senior", for the manager):
+Because SSQL qualifies columns using the genitive case (षष्ठी विभक्तिः) of the table stem rather than dot-notation, self-joins define a named CTE (`आख्या`) for the second role (e.g., `प्रबन्धकाः`, "managers"). Like every collection, it is declared plural; one of its rows is `प्रबन्धकस्य`, as one row of a table is:
 
 **SQL:**
 ```sql
@@ -62,12 +62,12 @@ JOIN managers m ON r.manager_id = m.id;
 
 **SSQL:**
 ```ssql
-वरिष्ठः इति आख्या वरिष्ठ इति पुंलिङ्गम् एकवचनम्
+प्रबन्धकाः इति आख्या प्रबन्धक इति पुंलिङ्गम् बहुवचनम्
     विक्रयाधिकारिभ्यः सङ्ख्या च नाम च आह्रियेताम् ।
 
 विक्रयाधिकारिभ्यः
-    वरिष्ठेन सह विक्रयाधिकारिणः प्रबन्धकसङ्ख्या वरिष्ठस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
-    विक्रयाधिकारिणः नाम च वरिष्ठस्य नाम च
+    प्रबन्धकैः सह विक्रयाधिकारिणः प्रबन्धकसङ्ख्या प्रबन्धकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
+    विक्रयाधिकारिणः नाम च प्रबन्धकस्य नाम च
 आह्रियेताम् ।
 ```
 

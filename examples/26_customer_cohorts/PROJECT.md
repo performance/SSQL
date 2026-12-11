@@ -16,7 +16,7 @@ date so downstream cohort bucketing can build on it.
 
 | Table | Sanskrit name | Columns |
 |---|---|---|
-| `user_orders` | ग्राहकादेशः | `order_id` (PK), `user_id`, `order_date` (text, ISO-format date string) |
+| `user_orders` | ग्राहकादेशाः | `order_id` (PK), `user_id`, `order_date` (text, ISO-format date string) |
 
 **Source:** No external public dataset. The scenario was invented for this example. It's a hand-built, minimal 3-row fixture
 (2 users, one with two orders) purpose-built to demonstrate one SQL

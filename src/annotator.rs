@@ -442,9 +442,10 @@ impl Annotator {
     }
 
     /// A table is never named in the dual. The dual says exactly two (`ग्रन्थाभ्याम्`,
-    /// "from the two books"), and a table names a class of rows, however many
-    /// it holds; the plural does that even for one (1.2.58
-    /// जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्). Each dual form gets the form
+    /// "from the two books"), and a table names a class of rows; the plural
+    /// names the class itself, which is one (1.2.58
+    /// जात्याख्यायामेकस्मिन् बहुवचनमन्यतरस्याम्), so it holds however many rows
+    /// there are. Each dual form gets the form
     /// its place takes: the instrumental plural before `सह`; at the start of a
     /// statement the ablative plural (read, delete) or, for a `-योः` form, the
     /// locative plural (insert, update); the genitive singular before one of

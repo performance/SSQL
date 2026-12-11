@@ -279,12 +279,12 @@ impl Schema {
                 // ambiguous across -इन् stems, ऊ-stems, and -आः nominative plurals.
                 let gender = create_stmt.gender;
                 let g_stem = create_stmt.pratipadika.clone();
-                // A table is never dual (`dual_declaration_problem` says why).
-                if create_stmt.number == Vachana::Dvi {
+                // A table is plural (`collection_declaration_problem` says why).
+                if create_stmt.number != Vachana::Bahu {
                     bail!(
                         "table `{}` is {}",
                         create_stmt.name.text,
-                        crate::declaration_check::dual_declaration_problem(&g_stem, gender, &mut morphology)
+                        crate::declaration_check::collection_declaration_problem(&g_stem, gender, create_stmt.number, &mut morphology)
                     );
                 }
 
@@ -819,7 +819,7 @@ fn normalize_sanskrit_word(text: &str) -> String {
             }
         }
 
-        // Generate declensions for the CTE Table Name itself (e.g. "पुस्तकविक्रयणसारः", "पुस्तकविक्रयणसारात्")
+        // Generate declensions for the CTE Table Name itself (e.g. "विक्रीतपुस्तकानि", "विक्रीतपुस्तकेभ्यः")
         let mut form_map = HashMap::new();
         // Decline in all cases (singular & plural) to populate form_map.
         // Keys must be normalized the same way update_from_ddl normalizes

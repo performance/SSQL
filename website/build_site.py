@@ -7,9 +7,9 @@ Generates:
 2. `website/data/content.json`: The inline SSQL Constitution (`docs/reference/constitution.md`),
    all 10 tutorial chapters across Track A and Track B with interactive end-of-chapter
    exercises, and the downloadable release artifact manifest.
-3. `website/downloads/*`: Up-to-date downloadable binaries and packages (`ssql-vscode-0.4.0.vsix`,
-   `ssql-0.4.0-*.whl`, `ssql-wasm-0.4.0.tar.gz`, `ssql_compiler-0.4.0-macos-arm64.tar.gz`,
-   and `ssql-lsp-0.4.0-macos-arm64.tar.gz`), rebuilt automatically whenever sources change.
+3. `website/downloads/*`: Up-to-date downloadable binaries and packages (`ssql-vscode-0.5.0.vsix`,
+   `ssql-0.5.0-*.whl`, `ssql-wasm-0.5.0.tar.gz`, `ssql_compiler-0.5.0-macos-arm64.tar.gz`,
+   and `ssql-lsp-0.5.0-macos-arm64.tar.gz`), rebuilt automatically whenever sources change.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ CONSTITUTION_PATH = REPO_ROOT / "docs" / "reference" / "constitution.md"
 DATA_DIR = WEBSITE_DIR / "data"
 DOWNLOADS_DIR = WEBSITE_DIR / "downloads"
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 
 def _latest_mtime(paths: list[Path]) -> float:
@@ -897,7 +897,7 @@ def build_downloads_on_change() -> list[dict[str, Any]]:
             ],
         )
 
-    # 5. Python Wheel (`ssql-0.4.0-*.whl`)
+    # 5. Python Wheel (`ssql-0.5.0-*.whl`)
     py_mtime = max(
         src_mtime,
         _latest_mtime([REPO_ROOT / "ssql-py" / "src", REPO_ROOT / "ssql-py" / "pyproject.toml"]),

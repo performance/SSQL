@@ -398,11 +398,11 @@ use crate::types::Vachana;
         let ast = parse(parser_tokens).unwrap();
 
         let mut validator = crate::validator::Validator::new(&schema);
-        let _ = validator.validate(&ast);
-        
-        println!("Warnings: {:?}", validator.warnings);
-        assert!(!validator.warnings.is_empty());
-        assert!(validator.warnings[0].contains("FROM source table must be in the Ablative Plural form"));
+        // A table is read in the plural (internal issue 0011): the singular
+        // `पुस्तकात्` is refused with the plural to write.
+        let error = validator.validate(&ast).unwrap_err().to_string();
+        assert!(error.contains("`पुस्तकात्` is the singular of `पुस्तक`"), "{}", error);
+        assert!(error.contains("write `पुस्तकेभ्यः`"), "{}", error);
     }
 
     #[test]
@@ -410,13 +410,13 @@ use crate::types::Vachana;
         use crate::compiler::{Compiler, CompilerConfig};
         
         let ssql_sqlite = r#"
-        प्रवाहः इति आख्या प्रवाह इति पुंलिङ्गम् एकवचनम् आवर्तिका सञ्ज्ञा
+        स्तरस्थाः इति आख्या स्तरस्थ इति पुंलिङ्गम् बहुवचनम् आवर्तिका सञ्ज्ञा
             विक्रयाधिकारिभ्यः प्रबन्धकसङ्ख्या रिक्ता अस्ति इति नियमेन सङ्ख्या च नाम च आह्रियेताम् च
-            विक्रयाधिकारिभ्यः प्रवाहेण सह विक्रयाधिकारिणः प्रबन्धकसङ्ख्या प्रवाहस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
+            विक्रयाधिकारिभ्यः स्तरस्थैः सह विक्रयाधिकारिणः प्रबन्धकसङ्ख्या स्तरस्थस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
                 विक्रयाधिकारिणः सङ्ख्या च विक्रयाधिकारिणः नाम च आह्रियेताम् च
             इत्यनयोः सङ्गमः सङ्ख्या चक्रनिवारणेन ।
 
-        प्रवाहात्
+        स्तरस्थेभ्यः
         सङ्ख्या च नाम च
         आह्रियेताम् ।
         "#;
@@ -1014,8 +1014,8 @@ use crate::types::Vachana;
 
         // Native addition with यत्...इति-grouped list-sum inside recursive CTE
         let q19 = r#"
-        प्रवाहः इति आख्या प्रवाह इति पुंलिङ्गम् एकवचनम् आवर्तिका सञ्ज्ञा कर्मचारिभ्यः प्रबन्धकसङ्ख्या रिक्ता अस्ति इति नियमेन सङ्ख्या च नाम च १ स्तरः इति आख्या च आह्रियन्ताम् च कर्मचारिभ्यः प्रवाहेण सह कर्मचारिणः प्रबन्धकसङ्ख्या प्रवाहस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन कर्मचारिणः सङ्ख्या च कर्मचारिणः नाम च प्रवाहस्य स्तरः च १ च इत्यनयोः योगः स्तरः इति आख्या च आह्रियन्ताम् च इत्यनयोः सङ्गमः सङ्ख्या चक्रनिवारणेन ।
-        प्रवाहात् सङ्ख्या च नाम च स्तरः च आह्रियन्ताम् ।
+        स्तरस्थाः इति आख्या स्तरस्थ इति पुंलिङ्गम् बहुवचनम् आवर्तिका सञ्ज्ञा कर्मचारिभ्यः प्रबन्धकसङ्ख्या रिक्ता अस्ति इति नियमेन सङ्ख्या च नाम च १ स्तरः इति आख्या च आह्रियन्ताम् च कर्मचारिभ्यः स्तरस्थैः सह कर्मचारिणः प्रबन्धकसङ्ख्या स्तरस्थस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन कर्मचारिणः सङ्ख्या च कर्मचारिणः नाम च स्तरस्थस्य स्तरः च १ च इत्यनयोः योगः स्तरः इति आख्या च आह्रियन्ताम् च इत्यनयोः सङ्गमः सङ्ख्या चक्रनिवारणेन ।
+        स्तरस्थेभ्यः सङ्ख्या च नाम च स्तरः च आह्रियन्ताम् ।
         "#;
         let tokens = tokenize(q19).unwrap();
         let enriched = annotator.annotate(tokens, &schema).unwrap();
@@ -1462,18 +1462,40 @@ use crate::types::Vachana;
         );
     }
 
+    /// A named query names a collection of rows, so it is declared and read
+    /// in the plural (internal issue 0011, which replaced expert review K2b's
+    /// reading in the declared number).
     #[test]
-    fn test_cte_singular_ekavachana_ablative_source() {
-        let ssql = r#"
-            उच्चसमीक्षासारः इति आख्या उच्चसमीक्षासार इति पुंलिङ्गम् एकवचनम् सञ्ज्ञा यत् समीक्षाभ्यः मूल्याङ्कनम् ४ इत्यस्मात् अधिकम् अस्ति इति नियमेन पुस्तकसङ्ख्या च मूल्याङ्कनम् च आह्रियेताम् इति ।
-            उच्चसमीक्षासारात् पुस्तकसङ्ख्या च मूल्याङ्कनम् च आह्रियेताम् ।
+    fn test_cte_is_declared_and_read_in_the_plural() {
+        let plural = r#"
+            उत्तमसमीक्षाः इति आख्या उत्तमसमीक्षा इति स्त्रीलिङ्गम् बहुवचनम् सञ्ज्ञा यत् समीक्षाभ्यः मूल्याङ्कनम् ४ इत्यस्मात् अधिकम् अस्ति इति नियमेन पुस्तकसङ्ख्या च मूल्याङ्कनम् च आह्रियेताम् इति ।
+            उत्तमसमीक्षाभ्यः पुस्तकसङ्ख्या च मूल्याङ्कनम् च आह्रियेताम् ।
         "#;
-        let sql = compile_dql(ssql, "sqlite");
+        let sql = compile_dql(plural, "sqlite");
         assert!(
-            sql.contains("WITH उच्चसमीक्षासार AS") && sql.contains("FROM\n    उच्चसमीक्षासार t2"),
-            "Expected singular CTE queried in Ablative Singular to compile cleanly, got:\n{}",
+            sql.contains("WITH उत्तमसमीक्षा AS") && sql.contains("FROM\n    उत्तमसमीक्षा t2"),
+            "Expected a plural CTE read in the ablative plural, got:\n{}",
             sql
         );
+
+        let compile = |ssql: &str| {
+            let mut compiler = crate::compiler::Compiler::new(crate::compiler::CompilerConfig {
+                dialect: "sqlite".to_string(),
+                ..Default::default()
+            }).unwrap();
+            compiler.schema = load_university_bookstore_schema();
+            compiler.compile_string(ssql).unwrap_err().to_string()
+        };
+        let declared_singular = compile(r#"
+            उच्चसमीक्षासारः इति आख्या उच्चसमीक्षासार इति पुंलिङ्गम् एकवचनम् सञ्ज्ञा यत् समीक्षाभ्यः मूल्याङ्कनम् ४ इत्यस्मात् अधिकम् अस्ति इति नियमेन पुस्तकसङ्ख्या च मूल्याङ्कनम् च आह्रियेताम् इति ।
+            उच्चसमीक्षासारात् पुस्तकसङ्ख्या च मूल्याङ्कनम् च आह्रियेताम् ।
+        "#);
+        assert!(declared_singular.contains("declared singular"), "{}", declared_singular);
+        assert!(declared_singular.contains("`उच्चसमीक्षासाराः … उच्चसमीक्षासार इति पुंलिङ्गम् बहुवचनम्`"), "{}", declared_singular);
+
+        let read_singular = compile(&plural.replace("उत्तमसमीक्षाभ्यः पुस्तकसङ्ख्या", "उत्तमसमीक्षायाः पुस्तकसङ्ख्या"));
+        assert!(read_singular.contains("`उत्तमसमीक्षायाः` is the singular of `उत्तमसमीक्षा`"), "{}", read_singular);
+        assert!(read_singular.contains("write `उत्तमसमीक्षाभ्यः`"), "{}", read_singular);
     }
 
     #[test]

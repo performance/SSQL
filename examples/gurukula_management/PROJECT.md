@@ -64,10 +64,12 @@ queries that build them, never as schema tables.
   subject via `PARTITION BY`).
 - **Part 6 — Self-joins, subqueries & set operations** (`q51`–`q60`, 10
   queries): self-joins (pairs of students/teachers/subjects matching on a
-  value), `UNION`, `EXCEPT`, `INTERSECT`, and scalar subqueries (rows above
-  the table's own average). E.g. `q52.सं` (`UNION` of teacher and student
-  names), `q55.सं` (students paying more than the average student fee, via a
-  join `ON 1 = 1` to a one-row CTE that holds the average).
+  value; the second side is a plural named query such as `अन्यच्छात्राः`),
+  `UNION`, `EXCEPT`, `INTERSECT` of plural named queries, and scalar
+  subqueries (rows above the table's own average). E.g. `q52.सं` (`UNION` of
+  `आचार्यनामानि` and `छात्रनामानि`), `q55.सं` (students paying more than the
+  average fee, compared with the named value `शुल्कमाध्यम्`, declared
+  singular because it is one value).
 
 ## Deliverables
 

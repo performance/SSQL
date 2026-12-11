@@ -3,6 +3,78 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.5.0 (2026-12-10)
+
+Three things to change, all about the number of a collection (see Changed):
+
+- **A table is declared plural.** A table declared `एकवचनम्` was accepted
+  and then read only in the plural; it is now refused, with the plural to
+  declare:
+
+  ```
+  before: पुस्तकम् इति पटलम् "books" इति आख्या पुस्तक इति नपुंसकलिङ्गम् एकवचनम् …
+  after:  पुस्तकानि इति पटलम् "books" इति आख्या पुस्तक इति नपुंसकलिङ्गम् बहुवचनम् …
+  ```
+
+- **A named query is plural, named by its rows,** unless it gives one value.
+  A collective singular (`शिक्षकपटलम्`, `…सारः`) is now refused; name the
+  rows instead:
+
+  ```
+  before: उत्तमपटलम् इति आख्या उत्तमपटल इति नपुंसकलिङ्गम् एकवचनम् … । उत्तमपटलात् …
+  after:  उत्तमच्छात्राः इति आख्या उत्तमच्छात्र इति पुंलिङ्गम् बहुवचनम् … । उत्तमच्छात्रेभ्यः …
+  ```
+
+- **A table or named query is read in the plural wherever it stands as a
+  collection**: read from, joined, written to, removed from, combined. A
+  singular there (`पुस्तके सर्वत्र … परिवर्त्यताम्`, `पूर्वसदस्यत्वेन सह`)
+  used to compile; it is now refused with the plural (`पुस्तकेषु`,
+  `पूर्वसदस्यत्वैः सह`).
+
+Every other source that compiled on 0.4.0 compiles to the same SQL, except
+the miscompiles under Fixed, which are now errors.
+
+### Changed
+
+- **Every collection is plural.** A table, a named query (CTE), a view and a
+  role for a self-join name a collection of rows. The plural names the class
+  itself, which is one (Pāṇini 1.2.58, जात्याख्यायामेकस्मिन्
+  बहुवचनमन्यतरस्याम्), so it holds however many rows there are. The singular
+  is one row: the genitive before a column, `पुस्तकस्य शीर्षकम्`. Name a
+  collection by its rows (`उत्तमच्छात्राः`, "top students"), not by a word for
+  a container (`उत्तमपटलम्`), whose plural would mean several tables. This
+  replaces the earlier rule that a named query was read in whatever number
+  it was declared in.
+- **A named query that gives one value is singular.** `मूल्यमाध्यम्`, "the
+  average price", is one value, not a collection:
+
+  ```
+  मूल्यमाध्यम् इति आख्या मूल्यमाध्य इति नपुंसकलिङ्गम् एकवचनम्
+      पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् ।
+  पुस्तकेभ्यः मूल्यम् मूल्यमाध्यम् इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।
+  ```
+
+  The compiler checks that its query gives one value: one column, and at most
+  one row, because every item is an aggregate with no grouping or the query
+  is limited to one row (`१ इति मित्या`). The check is conservative: a query
+  that happens to give one row on today's data is still refused. Such a named
+  query is used only as a value; reading from it, joining it or combining it
+  is refused.
+
+### Fixed
+
+- **A query used as a value that gives several rows** compiled silently.
+  `मूल्यम् X इत्यस्मात् अधिकम्`, where X was a plural named query, a table,
+  or an embedded `यत् … इति` query that gives a row per row or per group,
+  became `price > (SELECT …)`. SQLite compared with the first row and
+  returned a wrong answer without an error; PostgreSQL failed at run time. A
+  two-column one failed at run time on both. Each is now refused at compile
+  time, saying what to change. Membership and existence (`विद्यते`) take
+  rows, as before.
+- **A singular form of a table in a join, an insert, an update or a delete**
+  compiled silently (`पूर्वसदस्यत्वेन सह` joined the plural view
+  `पूर्वसदस्यत्वानि`). It is refused with the plural.
+
 ## 0.4.0 (2026-12-10)
 
 Three things to change. The first: a table is never dual (see Changed). A

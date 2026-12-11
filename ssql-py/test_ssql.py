@@ -139,13 +139,13 @@ def test_errors_raise_compile_error_with_cause(books):
 
 def test_calls_do_not_leak_ctes_into_later_calls(books):
     with_cte = (
-        "मूल्यसारः इति आख्या मूल्यसार इति पुंलिङ्गम् एकवचनम् पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् । "
-        "मूल्यसारात् शीर्षकम् आह्रियताम् ।"
+        "गृहीतपुस्तकानि इति आख्या गृहीतपुस्तक इति नपुंसकलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् । "
+        "गृहीतपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।"
     )
-    assert "WITH मूल्यसार AS" in books.compile(with_cte)
+    assert "WITH गृहीतपुस्तक AS" in books.compile(with_cte)
     # A later query that only names the CTE must not compile on the strength
     # of the earlier call (a fresh compiler rejects it too).
     with pytest.raises(ssql.CompileError):
-        books.compile("मूल्यसारात् शीर्षकम् आह्रियताम् ।")
+        books.compile("गृहीतपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।")
     with pytest.raises(ssql.CompileError):
-        ssql.Compiler(BOOKS_SCHEMA, "sqlite").compile("मूल्यसारात् शीर्षकम् आह्रियताम् ।")
+        ssql.Compiler(BOOKS_SCHEMA, "sqlite").compile("गृहीतपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।")

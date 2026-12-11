@@ -72,7 +72,7 @@ Every column declaration follows the pattern `<ColumnNominative> इति [Cons
 | `<table, locative plural> बद्धः` / `बद्धा` / `बद्धम्` ("tied to") | `REFERENCES <table>` | Foreign key constraint (e.g., `लेखकसङ्ख्या इति पूर्णाङ्कः लेखकेषु बद्धा "author_id" इति आख्या ...`) |
 
 > [!NOTE]
-> **A column is singular.** A column holds one value per row, so its noun is declared `एकवचनम्`; only a table is plural or dual. Where an English schema names a column in the plural, name what one row holds:
+> **A column is singular.** A column holds one value per row, so its noun is declared `एकवचनम्`. A table, or a named query, is a collection of rows and is declared `बहुवचनम्`; its singular is one row (`पुस्तकस्य शीर्षकम्`). Where an English schema names a column in the plural, name what one row holds:
 > - a count, such as `views` or `likes`: name the count, `दृष्टिसङ्ख्या` ("the number of views"), as `viewCount` would (`दृष्टिसङ्ख्या इति पूर्णाङ्कः "views" इति आख्या दृष्टिसङ्ख्या इति स्त्रीलिङ्गम् एकवचनम्`);
 > - one value per row: the singular, `तिथिः` rather than `तिथयः`;
 > - several values per row: a table of their own, with a key tied to this one.

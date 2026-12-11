@@ -144,7 +144,13 @@ const CASES: &[Case] = &[
     Case { name: "derived_table_nested", ssql: "यत् यत् पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् इति आश्रित्य शीर्षकम् च मूल्यम् च आह्रियेताम् इति आश्रित्य शीर्षकम् आह्रियताम् ।", expect: Compiles("derived_2 AS ( SELECT t2.title, t2.price FROM derived_1 t2 ) SELECT t3.title FROM derived_2 t3;") },
     // --- यत् … इति subqueries may contain their own इति ---
     Case { name: "subquery_with_inner_where", ssql: "पुस्तकेभ्यः यत् आपणेभ्यः नाम \"x\" इत्यनेन समम् अस्ति इति नियमेन सर्वम् आह्रियताम् इति विद्यते इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE EXISTS (SELECT * FROM stores t2 WHERE t2.name = 'x')") },
-    Case { name: "subquery_with_inner_group_by", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः भाषा इति समूहेन मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("t1.price > (SELECT AVG(t2.price) FROM books t2 GROUP BY t2.language)") },
+    Case { name: "subquery_with_inner_group_by", ssql: "पुस्तकेभ्यः यत् पुस्तकेभ्यः भाषा इति समूहेन भाषा आह्रियताम् इति विद्यते इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE EXISTS (SELECT t2.language FROM books t2 GROUP BY t2.language)") },
+    // A query used as a value gives one value (internal issue 0011): a
+    // grouped query gives a row per group, which SQLite answered with the
+    // first row and PostgreSQL refused at run time.
+    Case { name: "subquery_value_grouped_rejected", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः भाषा इति समूहेन मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("a query used as a value must give one value, but this one is grouped") },
+    Case { name: "subquery_value_rows_rejected", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः मूल्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("gives a row for each row it reads") },
+    Case { name: "subquery_value_aggregate", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("t1.price > (SELECT AVG(t2.price) FROM books t2)") },
     // A plural ablative is never a genitive, so it cannot qualify a column.
     Case { name: "plural_ablative_is_not_a_qualifier", ssql: "पुस्तकेभ्यः आपणेभ्यः नाम आह्रियताम् ।", expect: Rejects("") },
     // --- DELETE: filtered, or explicitly everything ---
@@ -524,9 +530,19 @@ const CASES: &[Case] = &[
     Case { name: "external_value_without_type_rejected", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः लक्ष्यम् रिक्तम् अस्ति इति नियमेन अङ्कः आह्रियताम् ।", expect: Rejects("meets no column or value to take its type from") },
     Case { name: "external_value_optional_filter", ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः लक्ष्यम् रिक्तम् अस्ति वा मूल्यम् लक्ष्यम् इत्यस्मात् अधिकम् अस्ति वा इति नियमेन अङ्कः आह्रियताम् ।", expect: Compiles("WHERE (?1 IS NULL OR t1.price > ?1)") },
     Case { name: "external_parameter_agrees",ssql: "लक्ष्यम् इति बाह्या सञ्ज्ञा । पुस्तकेभ्यः मूल्यम् लक्ष्यम् इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t1.price =") },
-    // K2b: a CTE is read in the ablative of the number it is declared in.
-    Case { name: "cte_source_agrees_with_declared_number", ssql: "सुलभाः इति आख्या सुलभ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । सुलभात् शीर्षकम् आह्रियताम् ।", expect: Rejects("is declared plural, so it is read in the ablative plural") },
-    Case { name: "cte_collective_singular_source", ssql: "पुस्तकसारः इति आख्या पुस्तकसार इति पुंलिङ्गम् एकवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । पुस्तकसारात् शीर्षकम् आह्रियताम् ।", expect: Compiles("FROM") },
+    // Every collection is plural (internal issue 0011, replacing K2b): a CTE
+    // is declared plural and read in the ablative plural.
+    Case { name: "cte_read_in_the_plural", ssql: "सुलभाः इति आख्या सुलभ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । सुलभेभ्यः शीर्षकम् आह्रियताम् ।", expect: Compiles("FROM") },
+    Case { name: "cte_read_in_the_singular_rejected", ssql: "सुलभाः इति आख्या सुलभ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । सुलभात् शीर्षकम् आह्रियताम् ।", expect: Rejects("`सुलभात्` is the singular of `सुलभ`; a table or named query names a collection of rows and is read in the plural: write `सुलभेभ्यः`") },
+    // A named query declared singular names one value, so its query gives one
+    // and it is used only as a value.
+    Case { name: "cte_singular_rows_rejected", ssql: "पुस्तकसारः इति आख्या पुस्तकसार इति पुंलिङ्गम् एकवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । पुस्तकसारात् शीर्षकम् आह्रियताम् ।", expect: Rejects("`पुस्तकसारः` is declared singular, so it names one value, but its query gives a row for each row it reads") },
+    Case { name: "cte_singular_two_columns_rejected", ssql: "मूल्यसारः इति आख्या मूल्यसार इति पुंलिङ्गम् एकवचनम् पुस्तकेभ्यः मूल्यस्य माध्यम् च मूल्यस्य योगः च आह्रियेताम् । पुस्तकेभ्यः मूल्यम् मूल्यसारः इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("selects 2 columns, and a value is one") },
+    Case { name: "cte_singular_value", ssql: "मूल्यमाध्यम् इति आख्या मूल्यमाध्य इति नपुंसकलिङ्गम् एकवचनम् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् । पुस्तकेभ्यः मूल्यम् मूल्यमाध्यम् इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("t2.price > (SELECT * FROM मूल्यमाध्य)") },
+    Case { name: "cte_singular_one_row_value", ssql: "प्रथममूल्यम् इति आख्या प्रथममूल्य इति नपुंसकलिङ्गम् एकवचनम् पुस्तकेभ्यः मूल्यम् अवरोहः इति क्रमेण १ इति मित्या मूल्यम् आह्रियताम् । पुस्तकेभ्यः मूल्यम् प्रथममूल्यम् इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("LIMIT 1") },
+    Case { name: "cte_value_used_as_source_rejected", ssql: "मूल्यमाध्यम् इति आख्या मूल्यमाध्य इति नपुंसकलिङ्गम् एकवचनम् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् । पुस्तकेभ्यः मूल्यमाध्येन सह सर्वमेलनेन शीर्षकम् आह्रियताम् ।", expect: Rejects("`मूल्यमाध्येन` names one value (it is declared singular)") },
+    Case { name: "cte_collection_used_as_value_rejected", ssql: "सुलभमूल्यानि इति आख्या सुलभमूल्य इति नपुंसकलिङ्गम् बहुवचनम् पुस्तकेभ्यः मूल्यम् आह्रियताम् । पुस्तकेभ्यः मूल्यम् सुलभमूल्यानि इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("`सुलभमूल्यानि` is a collection of rows (a named query declared plural), not a value") },
+    Case { name: "table_used_as_value_rejected", ssql: "पुस्तकेभ्यः मूल्यम् लेखकाः इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("`लेखकाः` is a table, a collection of rows, not a value") },
     // N1: SELECT DISTINCT is a row-level phrase before the select list.
     Case { name: "select_distinct_without_repetition", ssql: "पुस्तकेभ्यः पुनरुक्तिम् विना भाषा आह्रियताम् ।", expect: Compiles("SELECT DISTINCT t1.language") },
     Case { name: "select_distinct_adjective_retired", ssql: "पुस्तकेभ्यः विशिष्टम् भाषा आह्रियताम् ।", expect: Rejects("Use `पुनरुक्तिम् विना`") },

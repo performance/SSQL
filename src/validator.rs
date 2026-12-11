@@ -26,7 +26,11 @@ pub struct Validator<'a> {
     current_table_context: Option<String>,
     pub warnings: Vec<String>,
     cte_columns: HashMap<String, Vec<(Option<Linga>, Option<Vachana>, Option<String>)>>,
-    /// The number each CTE is declared in (`… इति पुंलिङ्गम् बहुवचनम्`).
+    /// The gender each CTE is declared in (`… इति पुंलिङ्गम् बहुवचनम्`), so a
+    /// CTE read in the singular is told its plural.
+    cte_genders: HashMap<String, Linga>,
+    /// The number each CTE is declared in: plural for a collection of rows,
+    /// singular for one value (`check_single_value`).
     cte_numbers: HashMap<String, Vachana>,
     // Reserved builtin function names (e.g. स्थानम्,
     // श्रेणी) are already rejected with a clear error when used as a DDL
@@ -36,7 +40,8 @@ pub struct Validator<'a> {
     // unrelated downstream parser error. Collected here (rather than returned directly
     // from visit_dql, which would require threading Result through the
     // whole visitor) and surfaced as a hard error at the end of validate().
-    reserved_alias_errors: Vec<String>,
+    // So is a table or CTE read in the singular (`check_collection_plural`).
+    errors: Vec<String>,
     /// The names declared with `बाह्या सञ्ज्ञा`, which a LIMIT or OFFSET may
     /// take as its count.
     external_values: Vec<String>,
@@ -51,8 +56,9 @@ impl<'a> Validator<'a> {
             current_table_context: None,
             warnings: Vec::new(),
             cte_columns: HashMap::new(),
+            cte_genders: HashMap::new(),
             cte_numbers: HashMap::new(),
-            reserved_alias_errors: Vec::new(),
+            errors: Vec::new(),
             external_values: Vec::new(),
         }
     }
@@ -61,10 +67,11 @@ impl<'a> Validator<'a> {
         self.diagnostics.clear();
         self.warnings.clear();
         self.cte_columns.clear();
+        self.cte_genders.clear();
         self.cte_numbers.clear();
-        self.reserved_alias_errors.clear();
+        self.errors.clear();
         self.visit_ast(ast);
-        if let Some(msg) = self.reserved_alias_errors.first() {
+        if let Some(msg) = self.errors.first() {
             anyhow::bail!("{}", msg);
         }
         Ok(std::mem::take(&mut self.diagnostics))
@@ -202,7 +209,25 @@ impl<'a> Validator<'a> {
                 
                 self.visit_expression(value);
                 
+                if let Some(gender) = name.vibhakti_form.linga {
+                    self.cte_genders.insert(name.pratipadika.clone(), gender);
+                }
                 self.cte_numbers.insert(name.pratipadika.clone(), name.vibhakti_form.vachana);
+                // A named query declared singular names one value (`मूल्यमाध्यम्`,
+                // "the average price"), so its query must give one.
+                if name.vibhakti_form.vachana == Vachana::Eka {
+                    let shape = match value.as_ref() {
+                        Expression::Subquery(dql) => Self::single_value_problem(dql),
+                        _ => Some("is not a single query".to_string()),
+                    };
+                    if let Some(why) = shape {
+                        let plural = self.plural_declaration(&name.pratipadika);
+                        self.errors.push(format!(
+                            "`{}` is declared singular, so it names one value, but its query {}; a query that gives rows is a collection, declared plural and named by its rows{}",
+                            name.text, why, plural
+                        ));
+                    }
+                }
                 // Infer and save columns of this CTE
                 if let Some(cols) = self.infer_query_columns(value) {
                     self.cte_columns.insert(name.pratipadika.clone(), cols);
@@ -216,6 +241,15 @@ impl<'a> Validator<'a> {
                 self.visit_set_op(set_op);
             },
             Statement::Dml(dml) => {
+                // Rows are written in a table (locative) and removed from it
+                // (ablative).
+                let (table, case) = match dml {
+                    crate::ast::DmlStatement::Insert { table, .. }
+                    | crate::ast::DmlStatement::InsertSelect { table, .. }
+                    | crate::ast::DmlStatement::Update { table, .. } => (table, Vibhakti::Saptami),
+                    crate::ast::DmlStatement::Delete { table, .. } => (table, Vibhakti::Panchami),
+                };
+                self.check_collection_plural(table, case);
                 match dml {
                     crate::ast::DmlStatement::InsertSelect { query, .. } => self.visit_dql(query),
                     crate::ast::DmlStatement::Update { table, where_clause, .. } => {
@@ -225,6 +259,17 @@ impl<'a> Validator<'a> {
                         self.visit_dml_filter(table, where_clause.as_ref())
                     }
                     crate::ast::DmlStatement::Insert { .. } => {}
+                }
+                match dml {
+                    crate::ast::DmlStatement::Insert { values, .. } => self.check_value_uses(values),
+                    crate::ast::DmlStatement::Update { set_clause, where_clause, .. } => {
+                        self.check_value_uses(&set_clause.assignments);
+                        if let Some(w) = where_clause {
+                            self.check_value_uses(&w.condition);
+                        }
+                    }
+                    crate::ast::DmlStatement::Delete { where_clause: Some(w), .. } => self.check_value_uses(&w.condition),
+                    _ => {}
                 }
                 self.check_dml_verb_agreement(dml);
                 self.check_dml_shape(dml);
@@ -345,6 +390,9 @@ impl<'a> Validator<'a> {
         let mut expected_cols: Vec<(Linga, Option<String>)> = Vec::new();
         
         for q in &set_op.queries {
+            if let Expression::Identifier(named) = q {
+                self.check_collection_plural(named, Vibhakti::Prathama);
+            }
             self.visit_expression(q);
             // A branch is ordered or limited only as the whole result is:
             // `… LIMIT 2 UNION SELECT …` is not SQL.
@@ -460,32 +508,21 @@ impl<'a> Validator<'a> {
             .to_string();
         self.current_table_context = Some(table_pratipadika.clone());
 
-        // 1. Ablative source check: a table is read in the ablative plural; a
-        // CTE in the ablative of the number it is declared in (a collective
-        // singular such as `शिक्षकपटलम्` is read `शिक्षकपटलात्`; expert review K2).
-        // A table's dual is refused before parsing (`check_table_not_dual`).
+        // 1. Ablative source check: a table or CTE is read in the ablative
+        // plural, since it names a collection of rows (internal issue 0011);
+        // a singular is refused by `check_collection_plural`, and a table's
+        // dual before parsing (`check_table_not_dual`).
         let source_table = &dql.source.table;
         let is_ablative = source_table.vibhakti_form.vibhakti == Vibhakti::Panchami;
-        let is_plural = source_table.vibhakti_form.vachana == Vachana::Bahu;
-        let cte_number = self.cte_numbers.get(&table_pratipadika)
-            .or_else(|| self.cte_numbers.get(&source_table.pratipadika))
-            .copied();
-        if let Some(declared) = cte_number {
-            if is_ablative && source_table.vibhakti_form.vachana != declared {
-                self.warnings.push(format!(
-                    "Grammar Warning: the CTE `{}` is declared {}, so it is read in the ablative {} (you used '{}')",
-                    table_pratipadika,
-                    if declared == Vachana::Bahu { "plural" } else { "singular" },
-                    if declared == Vachana::Bahu { "plural" } else { "singular" },
-                    source_table.text
-                ));
-            }
-        }
-        if !is_ablative || (!is_plural && cte_number.is_none()) {
+        let refused = self.check_collection_plural(source_table, Vibhakti::Panchami);
+        if !refused && (!is_ablative || source_table.vibhakti_form.vachana != Vachana::Bahu) {
             self.warnings.push(format!(
                 "Grammar Warning: FROM source table must be in the Ablative Plural form (Panchami Vibhakti, Bahuvachana), but you used '{}'",
                 source_table.text
             ));
+        }
+        for join in &dql.joins {
+            self.check_collection_plural(&join.table, Vibhakti::Tritiya);
         }
 
         // 2. Subject-Verb Agreement check
@@ -533,7 +570,7 @@ impl<'a> Validator<'a> {
              if let Some(alias) = &col.alias {
                  self.check_name_length(alias);
                  if crate::reserved_words::is_reserved_builtin(alias) {
-                     self.reserved_alias_errors.push(format!(
+                     self.errors.push(format!(
                          "'{}' is a reserved builtin function name and cannot be used as an alias",
                          alias
                      ));
@@ -554,6 +591,25 @@ impl<'a> Validator<'a> {
         // Where
         if let Some(w) = &dql.where_clause {
             self.visit_expression(&w.condition);
+        }
+
+        // Where SQL takes one value, a named query or embedded query gives one.
+        for col in &dql.select.columns {
+            self.check_value_uses(&col.expr);
+        }
+        for cond in dql.joins.iter().filter_map(|j| j.condition.as_ref()) {
+            self.check_value_uses(cond);
+        }
+        if let Some(w) = &dql.where_clause {
+            self.check_value_uses(&w.condition);
+        }
+        if let Some(h) = &dql.having {
+            self.check_value_uses(&h.condition);
+        }
+        if let Some(o) = &dql.order_by {
+            for item in &o.items {
+                self.check_value_uses(&item.expr);
+            }
         }
         
          // Group By
@@ -580,6 +636,209 @@ impl<'a> Validator<'a> {
         self.current_table_context = previous_context;
     }
     
+    /// A table or named query (CTE) names a collection of rows, so wherever
+    /// it stands as one (read from, joined, written to, combined) it is in
+    /// the plural (owner, 2026-12-10, internal issue 0011). Its singular is
+    /// one row: the genitive before a column (`पुस्तकस्य शीर्षकम्`). Returns
+    /// whether the word was refused.
+    fn check_collection_plural(&mut self, table: &crate::ast::Identifier, case: Vibhakti) -> bool {
+        if table.text.is_empty() || table.vibhakti_form.vachana == Vachana::Bahu {
+            return false;
+        }
+        let Some(stem) = self.collection_stem(table) else { return false };
+        let gender = match self.cte_genders.get(&stem) {
+            Some(g) => *g,
+            None => match self.schema.tables.get(&stem) {
+                Some(t) => t.gender,
+                None => return false,
+            },
+        };
+        if self.cte_numbers.get(&stem) == Some(&Vachana::Eka) {
+            let plural = self.plural_declaration(&stem);
+            self.errors.push(format!(
+                "`{}` names one value (it is declared singular): a value is compared or computed with, not read from, joined, written or combined; to use its rows, declare it plural{}",
+                table.text, plural
+            ));
+            return true;
+        }
+        let number = if table.vibhakti_form.vachana == Vachana::Dvi { "dual" } else { "singular" };
+        let mut morph = crate::morphology::MorphologyEngine::new().ok();
+        let mut form = |n: Vachana, c: Vibhakti| {
+            morph.as_mut()
+                .and_then(|m| m.decline_with_gender(&stem, gender, n).ok())
+                .and_then(|t| t.forms.get(&c).cloned())
+        };
+        let instead = match form(Vachana::Bahu, case) {
+            Some(p) if case == Vibhakti::Tritiya => format!(": write `{} सह`", p),
+            Some(p) => format!(": write `{}`", p),
+            None => String::new(),
+        };
+        let one_row = form(Vachana::Eka, Vibhakti::Shashthi)
+            .map(|g| format!(" (the singular is for one row, as in `{} <column>`)", g))
+            .unwrap_or_default();
+        self.errors.push(format!(
+            "`{}` is the {} of `{}`; a table or named query names a collection of rows and is read in the plural{}{}",
+            table.text, number, stem, instead, one_row
+        ));
+        true
+    }
+
+    /// The stem of the table or named query a word names, if it names one.
+    /// Not `Schema::resolve_pratipadika`, which also resolves column forms
+    /// (`…मूल्यानि` would be the column `मूल्य`).
+    fn collection_stem(&self, id: &crate::ast::Identifier) -> Option<String> {
+        if self.cte_numbers.contains_key(&id.pratipadika) || self.schema.tables.contains_key(&id.pratipadika) {
+            return Some(id.pratipadika.clone());
+        }
+        self.schema.tables.values()
+            .find_map(|t| t.form_map.get(&id.text))
+            .cloned()
+    }
+
+    /// `: `<plural nominative> … <stem> इति <gender> बहुवचनम्``, the plural
+    /// declaration of a declared CTE, or nothing when it cannot be declined.
+    fn plural_declaration(&self, stem: &str) -> String {
+        let Some(gender) = self.cte_genders.get(stem).copied() else { return String::new() };
+        let gender_word = match gender {
+            Linga::Masculine => "पुंलिङ्गम्",
+            Linga::Feminine => "स्त्रीलिङ्गम्",
+            Linga::Neuter => "नपुंसकलिङ्गम्",
+        };
+        crate::morphology::MorphologyEngine::new()
+            .ok()
+            .and_then(|mut m| m.decline_with_gender(stem, gender, Vachana::Bahu).ok())
+            .and_then(|t| t.forms.get(&Vibhakti::Prathama).cloned())
+            .map(|p| format!(": `{} … {} इति {} बहुवचनम्`", p, stem, gender_word))
+            .unwrap_or_default()
+    }
+
+    /// Why a query may give more than one value, or `None` when it certainly
+    /// gives at most one: one column, and at most one row, because every
+    /// selected item is an aggregate with no grouping (`मूल्यस्य माध्यम्`), or
+    /// the query is limited to one row. Conservative: a query that happens to
+    /// give one row on some data is still refused. Used where SQL takes a
+    /// single value (`(SELECT …)` in a comparison or a computation), which
+    /// SQLite answers with the first row when there are several.
+    fn single_value_problem(dql: &DqlStatement) -> Option<String> {
+        fn aggregate_only(expr: &Expression) -> bool {
+            match expr {
+                Expression::Aggregate { .. } | Expression::Literal(_) => true,
+                Expression::BinaryOp { left, right, .. } => aggregate_only(left) && aggregate_only(right),
+                Expression::Cast { expr, .. } => aggregate_only(expr),
+                Expression::FunctionCall { args, window: None, .. } => {
+                    !args.is_empty() && args.iter().all(aggregate_only)
+                }
+                _ => false,
+            }
+        }
+        let columns = dql.select.columns.len();
+        if columns != 1 {
+            return Some(format!("selects {} columns, and a value is one", columns));
+        }
+        let one_row_limit = dql.limit.as_ref().map_or(false, |l| {
+            l.offset.is_none() && matches!(l.count.as_ref(), Expression::Literal(crate::ast::Literal::Number(n)) if n == "1" || n == "१")
+        });
+        if one_row_limit {
+            return None;
+        }
+        if dql.group_by.is_some() {
+            return Some("is grouped, so it gives a row per group".to_string());
+        }
+        if !aggregate_only(&dql.select.columns[0].expr) {
+            return Some("gives a row for each row it reads (a value is an aggregate over them, such as `… माध्यम्`, or a query limited to one row)".to_string());
+        }
+        None
+    }
+
+    /// Where SQL takes one value (a comparison, a computation, a selected
+    /// item, a value written), a named query stands only if it is declared
+    /// singular, and an embedded query only if it gives one value. A table or
+    /// a plural named query is a collection, not a value. Membership
+    /// (`IN`) and existence (`EXISTS`) take rows, and are left alone.
+    fn check_value_uses(&mut self, expr: &Expression) {
+        match expr {
+            Expression::Identifier(id) => {
+                // The parser marks every operand a column; a table or named
+                // query is told by its stem. A column is always singular, so
+                // a word of a table's stem is that table only in the plural.
+                if self.external_values.iter().any(|v| v == &id.text || v == &id.pratipadika) {
+                    return;
+                }
+                let Some(stem) = self.collection_stem(id) else { return };
+                match self.cte_numbers.get(&stem) {
+                    Some(Vachana::Eka) => {}
+                    Some(_) => {
+                        let gender = self.cte_genders.get(&stem).copied();
+                        let singular = crate::morphology::MorphologyEngine::new().ok()
+                            .zip(gender)
+                            .and_then(|(mut m, g)| m.decline_with_gender(&stem, g, Vachana::Eka).ok())
+                            .and_then(|t| t.forms.get(&Vibhakti::Prathama).cloned());
+                        let gender_word = match gender {
+                            Some(Linga::Masculine) => "पुंलिङ्गम्",
+                            Some(Linga::Feminine) => "स्त्रीलिङ्गम्",
+                            _ => "नपुंसकलिङ्गम्",
+                        };
+                        self.errors.push(format!(
+                            "`{}` is a collection of rows (a named query declared plural), not a value; a named query used as a value names one value and is declared singular{}, with a query that gives one (an aggregate such as `… माध्यम्`, or one row)",
+                            id.text,
+                            singular.map(|g| format!(" (`{} … {} इति {} एकवचनम्`)", g, stem, gender_word)).unwrap_or_default()
+                        ));
+                    }
+                    None if self.schema.tables.contains_key(&stem) && id.vibhakti_form.vachana == Vachana::Bahu => {
+                        self.errors.push(format!(
+                            "`{}` is a table, a collection of rows, not a value; to compare with one value from it, name that value in a named query declared singular",
+                            id.text
+                        ));
+                    }
+                    None => {}
+                }
+            }
+            Expression::Subquery(dql) => {
+                if let Some(why) = Self::single_value_problem(dql) {
+                    self.errors.push(format!(
+                        "a query used as a value must give one value, but this one {}",
+                        why
+                    ));
+                }
+            }
+            Expression::BinaryOp { left, op, right } | Expression::SanskritComparison { left, op, right, .. } => {
+                self.check_value_uses(left);
+                if !matches!(op, crate::ast::BinaryOperator::In | crate::ast::BinaryOperator::NotIn) {
+                    self.check_value_uses(right);
+                }
+            }
+            Expression::LogicalOp { left, right, .. } => {
+                self.check_value_uses(left);
+                self.check_value_uses(right);
+            }
+            Expression::Case { cases } => {
+                for arm in cases {
+                    if let Some(c) = &arm.condition {
+                        self.check_value_uses(c);
+                    }
+                    self.check_value_uses(&arm.result);
+                }
+            }
+            Expression::FunctionCall { args, .. } => {
+                for a in args {
+                    self.check_value_uses(a);
+                }
+            }
+            Expression::Aggregate { expr, .. } | Expression::Cast { expr, .. } => self.check_value_uses(expr),
+            Expression::Between { expr, low, high, .. } => {
+                self.check_value_uses(expr);
+                self.check_value_uses(low);
+                self.check_value_uses(high);
+            }
+            Expression::NamedArg { value, .. } => self.check_value_uses(value),
+            Expression::FieldAccess { .. }
+            | Expression::Literal(_)
+            | Expression::Wildcard
+            | Expression::SetOp(_)
+            | Expression::Exists { .. } => {}
+        }
+    }
+
     /// `ऋणात्मक` agrees with its column in gender and case. The column's word
     /// says which cases it can be, since `मूल्यम्` is nominative or accusative.
     fn check_negative_agreement(&mut self, word: &crate::ast::Identifier, value: &Expression) {
@@ -1826,7 +2085,19 @@ mod tests {
                 span: None,
             }),
         }));
-        validator.validate(&invalid_source_ast).unwrap();
+        // A table read in the singular is refused, with its plural (internal
+        // issue 0011).
+        let error = validator.validate(&invalid_source_ast).unwrap_err().to_string();
+        assert!(error.contains("`विभागः` is the singular of `विभाग`"), "{}", error);
+        assert!(error.contains("write `विभागेभ्यः`"), "{}", error);
+        // A plural in the wrong case is still told the ablative plural.
+        let mut validator = Validator::new(&schema);
+        let mut nominative_plural = invalid_source_ast.clone();
+        if let AstNode::Statement(crate::ast::Statement::Dql(dql)) = &mut nominative_plural {
+            dql.source.table.text = "विभागाः".to_string();
+            dql.source.table.vibhakti_form = VibhaktiForm::new(Vibhakti::Prathama, Vachana::Bahu);
+        }
+        validator.validate(&nominative_plural).unwrap();
         assert!(validator.warnings.iter().any(|w| w.contains("FROM source table must be in the Ablative Plural form")));
 
         // 2. Test Subject-Verb Agreement check

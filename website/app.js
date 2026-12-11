@@ -82,17 +82,17 @@ const FEATURED_SCENARIOS = {
   cte_join: {
     title: "6. Common Table Expression • CTE इति आख्या + Join",
     description:
-      "Count reviews per book in a Common Table Expression पुस्तकसमीक्षासारः and join back to पुस्तकेभ्यः via Instrumental Singular पुस्तकसमीक्षासारेण सह.",
+      "Count reviews per book in a named query समीक्षितपुस्तकानि (\"reviewed books\"), declared plural like every collection, and join it back to पुस्तकेभ्यः in the instrumental plural समीक्षितपुस्तकैः सह.",
     sample_sql: "SELECT book_id, COUNT(id) AS review_count\nFROM reviews\nGROUP BY book_id;",
-    ssql: `पुस्तकसमीक्षासारः इति आख्या पुस्तकसमीक्षासार इति पुंलिङ्गम् एकवचनम्
+    ssql: `समीक्षितपुस्तकानि इति आख्या समीक्षितपुस्तक इति नपुंसकलिङ्गम् बहुवचनम्
     समीक्षाभ्यः
     पुस्तकसङ्ख्या इति समूहेन
     पुस्तकसङ्ख्या च सङ्ख्यायाः गणना समीक्षागणना इति आख्या च
 आह्रियेताम् ।
 
 पुस्तकेभ्यः
-    पुस्तकसमीक्षासारेण सह पुस्तकस्य सङ्ख्या पुस्तकसमीक्षासारस्य पुस्तकसङ्ख्या इत्यनया समा अस्ति इति मेलनेन
-    पुस्तकस्य शीर्षकम् च पुस्तकसमीक्षासारस्य समीक्षागणना च
+    समीक्षितपुस्तकैः सह पुस्तकस्य सङ्ख्या समीक्षितपुस्तकस्य पुस्तकसङ्ख्या इत्यनया समा अस्ति इति मेलनेन
+    पुस्तकस्य शीर्षकम् च समीक्षितपुस्तकस्य समीक्षागणना च
 आह्रियेताम् ।`,
   },
   pure_udf: {

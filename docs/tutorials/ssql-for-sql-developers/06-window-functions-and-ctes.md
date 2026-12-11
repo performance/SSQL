@@ -88,13 +88,13 @@ FROM sales;
 
 ## Common Table Expressions (`इति आख्या ...`)
 
-Temporary named result sets (`WITH cte AS (...)`) are declared by binding the CTE's nominative name, stem, gender, and number with `इति आख्या <stem> इति <gender> <vachana>` before its query body (either directly or wrapped in `सञ्ज्ञा यत् <query> इति ।`).
+Temporary named result sets (`WITH cte AS (...)`) are declared by binding the CTE's nominative name, stem, gender, and number with `इति आख्या <stem> इति <gender> बहुवचनम्` before its query body (either directly or wrapped in `सञ्ज्ञा यत् <query> इति ।`).
 
-When querying from a CTE declared as a singular summary noun (`एकवचनम्`), it is read in the **Ablative Singular (`पञ्चमी एकवचनम्`, `-आत्`)**, agreeing with its declared number:
+A named query is a collection of rows, like a table, so it is declared and read in the **plural**: read from in the ablative plural (`-भ्यः`), joined in the instrumental plural (`-ैः सह`). Name it after its rows (`विक्रीतपुस्तकानि`, "sold books"), not after a container word such as `सारः` ("summary") or `पटलम्` ("table"), whose plural would mean several summaries or tables. One of its rows is in the genitive singular before a column, as with a table (`विक्रीतपुस्तकस्य सकलविक्रयणम्`):
 
 **SQL:**
 ```sql
-WITH पुस्तकविक्रयणसार AS (
+WITH विक्रीतपुस्तक AS (
     SELECT
         SUM(quantity) AS सकलविक्रयणम्,
         book_id
@@ -102,18 +102,18 @@ WITH पुस्तकविक्रयणसार AS (
     GROUP BY book_id
 )
 SELECT book_id, सकलविक्रयणम्
-FROM पुस्तकविक्रयणसार;
+FROM विक्रीतपुस्तक;
 ```
 
 **SSQL:**
 ```ssql
-पुस्तकविक्रयणसारः इति आख्या पुस्तकविक्रयणसार इति पुंलिङ्गम् एकवचनम् विक्रयणवस्तुभ्यः
+विक्रीतपुस्तकानि इति आख्या विक्रीतपुस्तक इति नपुंसकलिङ्गम् बहुवचनम् विक्रयणवस्तुभ्यः
     पुस्तकसङ्ख्या इति समूहेन
     परिमाणस्य योगः सकलविक्रयणम् इति आख्या च
     पुस्तकसङ्ख्या च
 आह्रियेताम् ।
 
-पुस्तकविक्रयणसारात्
+विक्रीतपुस्तकेभ्यः
     पुस्तकसङ्ख्या च
     सकलविक्रयणम् च
 आह्रियेताम् ।
