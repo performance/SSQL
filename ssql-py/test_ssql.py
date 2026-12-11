@@ -40,7 +40,7 @@ def test_compile_safe_reports_success_and_failure(books):
     assert ok.success and ok.error is None and "SELECT" in ok.sql
     bad = books.compile_safe("पुस्तकेभ्यः शीर्षकम् ।")
     assert not bad.success and bad.sql is None
-    assert "Missing action verb" in bad.error
+    assert "the statement has no verb" in bad.error
 
 
 def test_postgres_dialect():
@@ -134,7 +134,7 @@ def test_errors_raise_compile_error_with_cause(books):
     with pytest.raises(ssql.CompileError) as err:
         books.compile("Invalid SSQL Garbage")
     # The full cause chain, not just the outermost context.
-    assert "Lexer failed:" in str(err.value) and "Unexpected character" in str(err.value)
+    assert "Syntax error:" in str(err.value) and "Unexpected character" in str(err.value)
 
 
 def test_calls_do_not_leak_ctes_into_later_calls(books):

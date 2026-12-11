@@ -170,7 +170,9 @@ fn subquery_ahead<'a>() -> impl Parser<'a, &'a [Token], (), extra::Err<Rich<'a, 
 /// Factored out of `parse_comparison` so a LHS that has already been parsed
 /// once (e.g. `suffix_part`, see `parse_expr_atom`) can check for this
 /// continuation with `.or_not()` without re-deriving the LHS from scratch.
-type ComparisonContinuation = (Expression, Option<Option<Token>>, Option<Token>, Option<(BinaryOperator, String)>, bool);
+/// The last two are the token spans of the pronoun and of the predicate
+/// adjective, so an agreement message can place them (internal issue 0013).
+type ComparisonContinuation = (Expression, Option<Option<Token>>, Option<Token>, Option<(BinaryOperator, String)>, bool, Option<(usize, usize)>, Option<(usize, usize)>);
 
 fn parse_comparison_continuation<'a>(
     rhs_parser: impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone + 'a,
@@ -196,11 +198,15 @@ fn parse_comparison_continuation<'a>(
     let atom_or_list = rhs_parser.clone();
 
     atom_or_list
-        .then(connector.or_not())
+        .then(connector.map_with(|c, e| { let s: SimpleSpan = e.span(); (c, (s.start(), s.end())) }).or_not())
         .then(just(Token::Madhye).or_not()) // मध्ये (BETWEEN)
-        .then(parse_comparison_op().or_not())
+        .then(parse_comparison_op().map_with(|o, e| { let s: SimpleSpan = e.span(); (o, (s.start(), s.end())) }).or_not())
         .then(choice((just(Token::Asti).to(false), just(Token::Nasti).to(true))))
-        .try_map(|((((right, connector_opt), madhye_opt), op_opt), negated), span| {
+        .try_map(|((((right, connector_spanned), madhye_opt), op_spanned), negated), span| {
+            let connector_span = connector_spanned.as_ref().map(|(_, s)| *s);
+            let connector_opt = connector_spanned.map(|(c, _)| c);
+            let op_span = op_spanned.as_ref().map(|(_, s)| *s);
+            let op_opt = op_spanned.map(|(o, _)| o);
             let ablative = matches!(connector_opt, Some(Some(Token::Ityasmat(_) | Token::Ityasyah(_))));
             let instrumental = matches!(connector_opt, Some(Some(Token::Tritiya { .. })));
             let dual = matches!(connector_opt, Some(Some(Token::Ityayoh(_))));
@@ -234,12 +240,12 @@ fn parse_comparison_continuation<'a>(
                     return Err(Rich::custom(span, "'मध्ये' (BETWEEN) takes exactly two bounds: '<low> च <high> च इत्यनयोः मध्ये'"));
                 }
             }
-            Ok((right, connector_opt, madhye_opt, op_opt, negated))
+            Ok((right, connector_opt, madhye_opt, op_opt, negated, connector_span, op_span))
         })
 }
 
 fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation) -> Expression {
-    let (right, connector_opt, madhye_opt, op_opt, negated) = continuation;
+    let (right, connector_opt, madhye_opt, op_opt, negated, connector_span, op_span) = continuation;
             if madhye_opt.is_some() {
                 // BETWEEN comparison: मूल्यम् (२० च ५० च) इत्यनयोः मध्ये अस्ति
                 if let Expression::LogicalOp { left: low, op: _, right: high } = right {
@@ -275,7 +281,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Tritiya, *vachana),
                         pratipadika: pratipadika.clone(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityeshu(s))) => {
@@ -284,7 +290,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Saptami, Vachana::Bahu),
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityasmat(s))) => {
@@ -293,7 +299,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Panchami, Vachana::Eka),
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityayoh(s))) => {
@@ -302,7 +308,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Shashthi, Vachana::Dvi),
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityesham(s))) => {
@@ -311,7 +317,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Shashthi, Vachana::Bahu),
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityetasam(s))) => {
@@ -322,7 +328,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: vib,
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityasya(s))) => {
@@ -331,7 +337,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: VibhaktiForm::new(Vibhakti::Shashthi, Vachana::Eka),
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 Some(Some(Token::Ityasyah(s))) => {
@@ -342,7 +348,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                         vibhakti_form: vib,
                         pratipadika: "इति".to_string(),
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: connector_span,
                     })
                 }
                 _ => None,
@@ -361,7 +367,7 @@ fn build_comparison_expr(left: Expression, continuation: ComparisonContinuation)
                             _ => adj_spelling.clone(),
                         },
                         symbol_type: SymbolType::Variable,
-                        span: None,
+                        span: op_span,
                     })
                 }
                 _ => None,
@@ -662,7 +668,7 @@ pub(crate) fn parse_window_spec<'a>(
         .then(frame_clause.or_not())
         .try_map(|(segments, frame), span| {
             if segments.is_empty() && frame.is_none() {
-                return Err(Rich::custom(span, "expected partition, order, or frame clause after Yatra"));
+                return Err(Rich::custom(span, "expected, after `यत्र`, the window's partition (`भाषायाः आधारेण विभाजनम्`), its ordering (`मूल्यस्य अनुसारम् आरोहक्रमेण`) or its frame"));
             }
             // `भाषायाः च विधायाः च आधारेण` is a list of keys, not a boolean
             // conjunction: the expression parser reads a च-list as AND, so
@@ -1013,7 +1019,7 @@ pub(crate) fn parse_locative_substr<'a>() -> impl Parser<'a, &'a [Token], Expres
             symbol_type: SymbolType::Column,
             span: Some((span.start(), span.end())),
         }),
-        _ => Err(Rich::custom(span, "expected locative source")),
+        _ => Err(Rich::custom(span, "expected the text a part is taken from, in the locative: `शीर्षके`")),
     });
 
     let qualified_saptami = any().try_map(|tok, span: SimpleSpan| match tok {
@@ -1168,7 +1174,7 @@ pub(crate) fn parse_math_expression<'a>(
                 span: Some((span.start(), span.end())),
             })),
             Token::Number(n) => Ok(Expression::Literal(Literal::Number(n))),
-            _ => Err(Rich::custom(span, "expected nominative Identifier, Number or a number")),
+            _ => Err(Rich::custom(span, "expected a column in the nominative, or a number")),
         })
     ));
     let prathama_ident = choice((negated(plain_prathama_ident.clone()), plain_prathama_ident.boxed())).boxed();
@@ -1247,7 +1253,7 @@ pub(crate) fn parse_math_expression<'a>(
                     span: Some((span.start(), span.end())),
                 })),
                 Token::Number(n) => Ok(Expression::Literal(Literal::Number(n))),
-                _ => Err(Rich::custom(span, "expected ablative Source or Number")),
+                _ => Err(Rich::custom(span, "expected what is subtracted from, in the ablative (`मूल्यात्`), or a number")),
             }
         });
 
@@ -1276,7 +1282,7 @@ pub(crate) fn parse_math_expression<'a>(
                 symbol_type: SymbolType::Column,
                 span: Some((span.start(), span.end())),
             }),
-            _ => Err(Rich::custom(span, "expected accusative or nominative field")),
+            _ => Err(Rich::custom(span, "expected a column in the accusative or the nominative")),
         }))
         .map(|(object, field)| Expression::FieldAccess {
             object: Box::new(Expression::Identifier(object)),
@@ -1300,7 +1306,7 @@ pub(crate) fn parse_math_expression<'a>(
                      span: Some((span.start(), span.end())),
                 })),
                 Token::Number(n) => Ok(Expression::Literal(Literal::Number(n))),
-                _ => Err(Rich::custom(span, "expected accusative or nominative Operand or Number")),
+                _ => Err(Rich::custom(span, "expected an operand in the accusative or the nominative, or a number")),
             }
         });
 
@@ -1387,7 +1393,7 @@ pub(crate) fn parse_math_expression<'a>(
                 symbol_type: SymbolType::Variable,
                 span: Some((span.start(), span.end())),
             }),
-            _ => Err(Rich::custom(span, "expected distinct prefix")),
+            _ => Err(Rich::custom(span, "expected `विशिष्ट-`")),
         });
         let argument = choice((
             just(Token::Panktinam).to(Expression::Wildcard),
@@ -1472,7 +1478,7 @@ pub(crate) fn parse_math_expression<'a>(
                  span: Some((span.start(), span.end())),
             })),
             Token::Number(n) => Ok(Expression::Literal(Literal::Number(n))),
-            _ => Err(Rich::custom(span, "expected accusative or nominative Dividend or Number")),
+            _ => Err(Rich::custom(span, "expected what is divided, in the accusative or the nominative (`मूल्यम्`), or a number")),
         }).boxed();
     let dividend_tok = choice((negated(dividend_tok.clone()), dividend_tok)).boxed();
     let divisor_tok = any().try_map(|tok, span: SimpleSpan| match tok {
@@ -1484,7 +1490,7 @@ pub(crate) fn parse_math_expression<'a>(
                  span: Some((span.start(), span.end())),
             })),
             Token::Number(n) => Ok(Expression::Literal(Literal::Number(n))),
-            _ => Err(Rich::custom(span, "expected instrumental Divisor or Number")),
+            _ => Err(Rich::custom(span, "expected what divides, in the instrumental (`सङ्ख्यया`), or a number")),
         }).boxed();
     let divisor_tok = choice((negated(divisor_tok.clone()), divisor_tok)).boxed();
     // Subtraction and division are built with `recursive`, whose handle does
@@ -1673,7 +1679,7 @@ pub(crate) fn parse_math_expression<'a>(
             span: Some((span.start(), span.end())),
         })),
         Token::StringLit(s) => Ok(Expression::Literal(Literal::String(s))),
-        _ => Err(Rich::custom(span, "expected accusative identifier or string literal")),
+        _ => Err(Rich::custom(span, "expected a column in the accusative, or a quoted text")),
     });
 
     let pradaya_arg = choice((
@@ -1696,7 +1702,7 @@ pub(crate) fn parse_math_expression<'a>(
             symbol_type: SymbolType::Column,
             span: Some((span.start(), span.end())),
         }),
-        _ => Err(Rich::custom(span, "expected UDF or parameter identifier")),
+        _ => Err(Rich::custom(span, "expected the name of a pure function or of its parameter")),
     });
 
     // A named argument is the quotation `<param> इत्यस्य मूल्यम् <value> इति`
@@ -1887,7 +1893,7 @@ pub(crate) fn parse_math_expression<'a>(
                         right: Box::new(next),
                     }))
                 }
-                _ => Err(Rich::custom(span, "expected 2+ items with a सम्/गुणनम् marker, or exactly 1 item alone")),
+                _ => Err(Rich::custom(span, "expected two or more operands with `योगः` or `गुणनम्`, or one alone")),
             },
         });
 
@@ -1989,7 +1995,7 @@ pub(crate) fn parse_expr_atom<'a>(
             symbol_type: SymbolType::Variable,
             span: Some((span.start(), span.end())),
         }),
-        _ => Err(Rich::custom(span, "expected distinct prefix")),
+        _ => Err(Rich::custom(span, "expected `विशिष्ट-`")),
     }).or_not();
 
     let genitive_pronoun_parser_mandatory = any().try_map(|tok, span: SimpleSpan| match tok {
@@ -2545,7 +2551,7 @@ pub fn parse_logical_expression<'a>(
                 if ops.contains(&crate::ast::LogicalOperator::And) && ops.contains(&crate::ast::LogicalOperator::Or) {
                     emitter.emit(Rich::custom(
                         e.span(),
-                        "A list mixes 'च' (and) with 'वा' (or), which has no single reading; group the part you mean with 'यत् … इति' (e.g. 'यत् A वा B वा इति च C च')",
+                        "a list mixes `च` (and) with `वा` (or), which has no single reading: group the part you mean with `यत् … इति`, as `यत् A वा B वा इति च C च`",
                     ));
                 }
                 rest.into_iter().fold(first, |left, (op, right)| Expression::LogicalOp {

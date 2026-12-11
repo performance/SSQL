@@ -2076,18 +2076,18 @@ async function compileAndRender(executeSql = true, options = {}) {
   renderGeneratedSqlWithGutter(result.sql);
 
   if (executeSql) {
-    const unfilteredDmlWarn = (result.lint_warnings || []).find(
-      (w) => w.code === "SSQL-LINT-DML"
-    );
+    // A statement that changes or removes every row (`सर्वत्र`,
+    // `सर्वम् … निष्कास्यताम्`) is correct SSQL; the playground only asks
+    // before running it (internal issue 0013, G3).
     if (
-      unfilteredDmlWarn &&
+      result.changes_every_row &&
       !options.forceUnfilteredDml &&
       confirmedUnfilteredDmlQuery !== ssqlSource.trim()
     ) {
       compileErrorBanner.removeAttribute("hidden");
       compileErrorBanner.innerHTML = "";
       const msgSpan = document.createElement("span");
-      msgSpan.textContent = `⚠️ Safety Guard (${unfilteredDmlWarn.code}): ${unfilteredDmlWarn.message} `;
+      msgSpan.textContent = "This statement changes or removes every row of its table. ";
       const confirmBtn = document.createElement("button");
       confirmBtn.type = "button";
       confirmBtn.id = "btn-confirm-unfiltered-dml";
@@ -2104,8 +2104,8 @@ async function compileAndRender(executeSql = true, options = {}) {
         ["Operation", "Status"],
         [
           [
-            "Unfiltered DML Guard",
-            "Execution paused: statement has no WHERE filter (इति नियमेन). Click 'Confirm & Execute All Rows' above to proceed.",
+            "Every row",
+            "Not run yet: the statement has no filter (… इति नियमेन). Click 'Confirm & Execute All Rows' above to run it.",
           ],
         ],
         { isDmlOnly: true, dmlSummary: "Confirmation required" }

@@ -1,2 +1,2 @@
--- expect: so the verb is `आह्रियेताम्`, not `आह्रियताम्`
+-- expect: but 2 columns are selected: the verb is the dual [द्विवचनम्] `आह्रियेताम्`
 उत्पादेभ्यः नाम च मूल्यम् च आह्रियताम् ।

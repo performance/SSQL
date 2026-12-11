@@ -171,6 +171,30 @@ pub enum TokenType {
     Sangrahabinduh,
 }
 
+/// External values (`<name> इति बाह्या सञ्ज्ञा ।`) are declared at the top of
+/// the file, before every statement (owner, 2026-12-11). One declared after
+/// a statement would otherwise fail to parse with an unrelated expectation
+/// (``found `बाह्या` where `शुद्धम्` was expected``).
+pub fn misplaced_external_value(tokens: &[LexerToken]) -> Option<crate::diagnostics::Diagnostic> {
+    let mut header = true;
+    for statement in tokens.split(|t| t.token_type == TokenType::Purnadanda) {
+        let is_declaration = statement.len() >= 4
+            && statement[1].token_type == TokenType::Iti
+            && statement[2].token_type == TokenType::Bahya
+            && statement[3].token_type == TokenType::Sanjna;
+        if is_declaration && !header {
+            return Some(crate::diagnostics::Diagnostic::ExternalValueNotAtTop {
+                name: statement[0].text.clone(),
+                location: Some(crate::diagnostics::Location::Byte(statement[0].position)),
+            });
+        }
+        if !is_declaration && !statement.is_empty() {
+            header = false;
+        }
+    }
+    None
+}
+
 /// The main annotator
 /// The collections a source declares, as (stem, gender): its named queries
 /// (`<name> इति आख्या <stem> इति <gender> <number>`) and its tables
@@ -430,7 +454,7 @@ impl Annotator {
     /// singular form is left alone.
     fn check_column_number(&mut self, tokens: &[LexerToken], schema: &crate::schema::Schema) -> CompilerResult<()> {
         let mut singular_forms = std::collections::HashSet::new();
-        let mut plurals: HashMap<String, String> = HashMap::new();
+        let mut plurals: HashMap<String, (String, Vibhakti, String)> = HashMap::new();
         for table in schema.tables.values() {
             if let Ok(t) = self.morphology.decline_with_gender(&table.pratipadika, table.gender, Vachana::Eka) {
                 singular_forms.extend(t.forms.into_values());
@@ -445,7 +469,7 @@ impl Annotator {
                 use Vibhakti::*;
                 for case in [Prathama, Dvitiya, Tritiya, Chaturthi, Panchami, Saptami] {
                     if let (Some(form), Some(s)) = (plur.forms.get(&case), sing.forms.get(&case)) {
-                        plurals.entry(form.clone()).or_insert_with(|| s.clone());
+                        plurals.entry(form.clone()).or_insert_with(|| (s.clone(), case, col.pratipadika.clone()));
                     }
                 }
                 singular_forms.extend(sing.forms.into_values());
@@ -455,10 +479,13 @@ impl Annotator {
             if matches!(token.token_type, TokenType::String(_)) || singular_forms.contains(&token.text) {
                 continue;
             }
-            if let Some(singular) = plurals.get(&token.text) {
-                return Err(crate::error::SemanticError::ColumnInPlural {
+            if let Some((singular, vibhakti, stem)) = plurals.get(&token.text) {
+                return Err(crate::diagnostics::Diagnostic::ColumnInPlural {
                     word: token.text.clone(),
+                    stem: stem.clone(),
+                    vibhakti: *vibhakti,
                     singular: singular.clone(),
+                    location: Some(crate::diagnostics::Location::Byte(token.position)),
                 }
                 .into());
             }
@@ -771,7 +798,7 @@ impl Annotator {
                         }
                         
                         if forms.is_empty() && !is_stem_slot && pratipadika != token_text {
-                            return Err(Self::not_a_form(&token_text, pratipadika, gender, &mut self.morphology));
+                            return Err(Self::not_a_form(&token_text, pratipadika, gender, token.position, &mut self.morphology));
                         }
                         let mut vib_token = VibhaktiToken::new(
                             token_text,
@@ -815,7 +842,7 @@ impl Annotator {
                          }
                          
                          if forms.is_empty() && !is_stem_slot && pratipadika != token_text {
-                             return Err(Self::not_a_form(&token_text, pratipadika, resolved_gender, &mut self.morphology));
+                             return Err(Self::not_a_form(&token_text, pratipadika, resolved_gender, token.position, &mut self.morphology));
                          }
                          let mut vib_token = VibhaktiToken::new(
                              token_text,
@@ -832,12 +859,12 @@ impl Annotator {
                     // their stem.
                     if !is_stem_slot {
                         if let Some(table) = schema.tables.get(&token_text) {
-                            return Err(Self::not_a_form(&token_text, &token_text, table.gender, &mut self.morphology));
+                            return Err(Self::not_a_form(&token_text, &token_text, table.gender, token.position, &mut self.morphology));
                         }
                         // A declared column (it has a number); a CTE's output column
                         // is known only by its name and matches itself.
                         if let Some(col) = schema.tables.values().find_map(|t| t.fields.get(&token_text)).filter(|c| c.vachana.is_some()) {
-                            return Err(Self::not_a_form(&token_text, &token_text, col.gender, &mut self.morphology));
+                            return Err(Self::not_a_form(&token_text, &token_text, col.gender, token.position, &mut self.morphology));
                         }
                     }
                     // Unknown identifier (Pratipadika not found)
@@ -868,24 +895,32 @@ impl Annotator {
     }
     
     /// The error for a word that names a declared stem but is none of its
-    /// forms (a bare stem, a wrong case ending, a missed ṇatva …).
-    fn not_a_form(word: &str, stem: &str, gender: crate::types::Linga, morphology: &mut MorphologyEngine) -> crate::error::CompilerError {
-        let mut forms = Vec::new();
-        for v in [Vachana::Eka, Vachana::Bahu] {
-            if let Ok(table) = morphology.decline_with_gender(stem, gender, v) {
-                for vib in [crate::types::Vibhakti::Prathama, crate::types::Vibhakti::Shashthi, crate::types::Vibhakti::Panchami, crate::types::Vibhakti::Saptami, crate::types::Vibhakti::Tritiya] {
-                    if let Some(f) = table.forms.get(&vib) {
-                        if !forms.contains(f) {
-                            forms.push(f.clone());
+    /// forms (a bare stem, a wrong case ending, a missed ṇatva …): the forms
+    /// nearest it by spelling, named by number and case, and every form the
+    /// language uses (a table or column is never dual).
+    fn not_a_form(word: &str, stem: &str, gender: crate::types::Linga, position: usize, morphology: &mut MorphologyEngine) -> crate::error::CompilerError {
+        use crate::diagnostics::{Diagnostic, Form, Location};
+        use crate::types::Vibhakti::*;
+        let mut forms: Vec<Form> = Vec::new();
+        for vachana in [Vachana::Eka, Vachana::Bahu] {
+            if let Ok(table) = morphology.decline_with_gender(stem, gender, vachana) {
+                for vibhakti in [Prathama, Shashthi, Panchami, Saptami, Tritiya] {
+                    if let Some(text) = table.forms.get(&vibhakti) {
+                        if !forms.iter().any(|f| &f.text == text) {
+                            forms.push(Form { text: text.clone(), vachana, vibhakti });
                         }
                     }
                 }
             }
         }
-        crate::error::SemanticError::NotAFormOf {
+        let near = crate::diagnostics::nearest(word, forms.iter().map(|f| f.text.as_str()));
+        let nearest = forms.iter().filter(|f| near.contains(&f.text.as_str())).cloned().collect();
+        Diagnostic::NotAFormOf {
             word: word.to_string(),
             stem: stem.to_string(),
-            forms: forms.join(", "),
+            nearest,
+            forms,
+            location: Some(Location::Byte(position)),
         }
         .into()
     }

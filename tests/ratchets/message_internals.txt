@@ -1,0 +1,20 @@
+(Object) | 0
+(parse errors at several positions) | 0
+Bahu | 0
+Cannot resolve | 0
+Code generation | 0
+Dialect Warning | 0
+Dvi | 0
+Eka | 0
+FROM table | 0
+Feminine | 0
+Grammar Warning | 0
+Identifier | 0
+Join Table | 0
+Masculine | 0
+Neuter | 0
+Yatra | 0
+`रिक्तः`, `रिक्ता` or `रिक्तम्` | 0
+expected comparison operator | 0
+expected distinct prefix | 0
+expected literal | 0

@@ -130,7 +130,7 @@ fn main() -> Result<()> {
         }
         let warnings: Vec<_> = diags.iter().filter(|d| d.severity == LintSeverity::Warning).collect();
         if warnings.is_empty() {
-            println!("✅ No style or purity lint issues in {}", input.display());
+            println!("✅ No style issues in {} (the linter checks style only; compiling checks the source)", input.display());
             return Ok(());
         } else {
             for d in &warnings {
@@ -280,7 +280,7 @@ fn run_compiler(input: PathBuf, args: &Args) -> Result<()> {
                 message
             } else {
                 fs::read_to_string(&input)
-                    .map(|source| ssql_compiler::compiler::offsets_to_line_col(&message, &source))
+                    .map(|source| ssql_compiler::compiler::with_excerpts(&message, &source))
                     .unwrap_or(message)
             };
             eprintln!("❌ Compilation failed:");

@@ -20,11 +20,21 @@ pub enum CompilerError {
     #[error("Grammar error: {0}")]
     Semantic(SemanticError),
     
+    /// A finding worded in `diagnostics` (internal issue 0013).
+    #[error("Grammar error: {0}")]
+    Diagnostic(crate::diagnostics::Diagnostic),
+
     #[error("Code generation error: {0}")]
     CodeGen(#[from] CodeGenError),
     
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<crate::diagnostics::Diagnostic> for CompilerError {
+    fn from(d: crate::diagnostics::Diagnostic) -> Self {
+        CompilerError::Diagnostic(d)
+    }
 }
 
 impl From<SemanticError> for CompilerError {
@@ -67,9 +77,6 @@ pub enum SemanticError {
     #[error("Undeclared identifier '{name}' at line {line}")]
     UndeclaredIdentifier { name: String, line: usize },
     
-    #[error("`{word}` is not a form of `{stem}`; write one of: {forms}")]
-    NotAFormOf { word: String, stem: String, forms: String },
-
     #[error("`{word}` at byte offset {position}: a constraint agrees with its column `{column}`; write `{expected}`")]
     ConstraintAgreement { word: String, position: usize, column: String, expected: String },
 
@@ -81,9 +88,6 @@ pub enum SemanticError {
 
     #[error("`{word} {column}`: a column's table is named in the genitive singular, `{singular} {column}`")]
     PluralTableQualifier { word: String, singular: String, column: String },
-
-    #[error("`{word}` is the plural of a column; a column holds one value per row and is read in the singular: write `{singular}` (its genitive plural is only an aggregate's argument, `… योगः`)")]
-    ColumnInPlural { word: String, singular: String },
 
     #[error("`{word}` is the dual of `{stem}`, and the dual says exactly two; a table or named query names a class of rows, however many it holds: write `{instead}`")]
     TableInDual { word: String, stem: String, instead: String },

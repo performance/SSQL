@@ -37,7 +37,7 @@ maturin build --release
 ```
 The wheel will be located in `target/wheels/`. You can install it anywhere:
 ```bash
-pip install target/wheels/ssql-0.5.1-cp3XX-...whl
+pip install target/wheels/ssql-0.5.2-cp3XX-...whl
 ```
 
 ## Usage

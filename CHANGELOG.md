@@ -3,6 +3,156 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.5.2 (2026-12-11)
+
+Nothing to change in a source: every source that compiled on 0.5.1
+compiles to the same SQL. Some messages are worded differently. An
+application that matches message text should match the new wording.
+
+An application that reads `--lint` or the playground's `lint_warnings`
+may have to change: see **Removed**.
+
+### Removed
+
+- **`--lint` no longer repeats compile errors.** LINT-001 (ASCII digits),
+  LINT-002 (parentheses) and LINT-004 (no final `।`) are gone: each is a
+  compile error, which the compiler reports with its place, and the linter
+  showed the same mistake again as a warning. `--lint` reports style only
+  (LINT-003, a note on standard spellings). The retired codes are not
+  reused.
+- **The playground's `SSQL-LINT-DML` warning is gone.** Changing or
+  removing every row (`सर्वत्र`, `सर्वम् … निष्कास्यताम्`) is correct SSQL,
+  said explicitly, and is not a finding. The compile response says so in
+  the new field `changes_every_row`, and the playground asks before it
+  runs such a statement, now for a DELETE as well as an UPDATE.
+
+### Changed
+
+- **Messages name a word's form and where it is.** A form is named by number
+  and case in English and Sanskrit:
+
+      `प्रवाहेण` at line 7, column 13 is the singular instrumental
+      [एकवचनम्, तृतीया विभक्तिः] of `प्रवाह`; … write `प्रवाहैः सह`
+
+  The same goes for:
+  - the verb's number ("`आह्रियताम्` is singular [एकवचनम्], but 2 columns
+    are selected: the verb is the dual [द्विवचनम्] `आह्रियेताम्`");
+  - agreement of a pronoun or adjective with its column ("must agree with
+    the column, which is feminine singular [स्त्रीलिङ्गम्, एकवचनम्]");
+  - a column in the plural.
+- **A word that is no form of its stem gets the nearest form.** It is named
+  by number and case, and every form is listed with its case. A bare stem
+  is named as one, with its nominative.
+- **An unknown column is a name error.** It suggests a column spelled nearly
+  the same ("did you mean `शीर्षकम्`?"), or else lists the table's columns.
+  It was "Code generation failed: Cannot resolve column reference …".
+- **No message says "Code generation failed".** What it reported is named by
+  kind, with the word's position where it is known:
+  - a **name error**: an unknown function (with a function spelled nearly
+    the same), a retired function name, a column of a table the statement
+    does not read or not of the table named, a column in an inserted value,
+    a column of two joined tables (with the qualified forms to write:
+    "as `पुस्तकस्य सङ्ख्या` or `लेखकस्य सङ्ख्या`"), an undeclared table
+    (with the declared stem spelled nearly the same);
+  - a **grammar error**: a function's bare stem, a built-in function given
+    too few values, a named call of a pure function without one of its
+    parameters;
+  - a **schema error**: emptying a required or key column;
+  - a **target database error**: a function the target database has no
+    equivalent of.
+
+  The playground still gives these the code `SSQL-CODEGEN`.
+- **Every message of the grammar check is labelled by its kind.** Some had
+  no label; the rest were all "Grammar error", including SQLite's ALTER
+  TABLE limits ("Grammar error: Dialect Warning: …") and PostgreSQL's
+  63-byte names. Now:
+  - an index or ALTER TABLE on an undeclared table or column is a **name
+    error**, with the declared table in the case written ("did you mean
+    `पुस्तकानि`?") or the table's columns;
+  - adding a required, key or unique column on SQLite, and a name longer
+    than PostgreSQL keeps, are **target database errors**. The SQLite
+    message no longer advises a DEFAULT value, which SSQL has no way to
+    write;
+  - a second primary key, two columns of one name, a counter on a column
+    that is not an integer key, and a column both required and optional
+    are **schema errors**;
+  - a statement with no verb is a **syntax error**;
+  - the rest are grammar errors. Their wording no longer prints internal
+    names (`Feminine`, `Eka`) or SQL (`COUNT(*)`, `IN`, `FROM source
+    table`, `UDF`): a pronoun, `विशिष्ट-` or a table's genitive that does
+    not agree names the form to write, and the parameter verb of a pure
+    function names its number.
+
+  The playground's diagnostic code follows the label: grammar
+  `SSQL-CONCORDANCE`, syntax `SSQL-PARSER`, name, schema and target
+  database `SSQL-CODEGEN`. A message whose label changed may change code.
+  The editor (LSP) no longer shows the token range (" at 12..13") in a
+  message; it marks the place.
+- **An external value declared after a statement says where it belongs.**
+  External values (`बाह्या सञ्ज्ञा`) are declared at the top of the file,
+  before every statement, and the message now says so and names the line to
+  move. It was "found `बाह्या` where `शुद्धम्` was expected".
+- **A syntax error reports one mistake, not its echoes.** A list that runs
+  into a mistake after it is no longer also reported as a wrong list ("a
+  single item takes no `च`"), and a generic "expected …" is dropped when a
+  specific message names the same mistake.
+- **More syntax errors name the mistake.** Where the parser reported only
+  what it expected at the furthest word it reached, a statement that fails
+  to parse is now checked for a known mistake, and the message says what
+  is wrong and how it is said. For example:
+  - a range with one bound or three ("a range (`… मध्ये`) has two bounds,
+    each with its own `च`, and the dual pronoun");
+  - a comparison without its adjective, an equality without `सम-`, `अधिक-`
+    or `न्यून-` with the instrumental, a compared column in its own
+    instrumental;
+  - an UPDATE or DELETE that names no rows, a changed column without `इति`;
+  - a result named without `आख्या`, an ordering after the select list;
+  - a window ordering without its direction, `२ भागेषु` for two parts, a
+    window function with no `यत्र` window;
+  - `विद्यते` (EXISTS) of something not a subquery, a plural ablative used
+    as a column's table, an aggregate's or date part's argument in the
+    nominative, the genitive of a result with a pronoun, an index's
+    closing pronoun, `प्रति` without the accusative, the old postfix part
+    of a text.
+
+  The parser's own "expected …" messages no longer print internal names
+  ("Expected Identifier", "expected instrumental (Join Table)", "expected
+  partition, order, or frame clause after Yatra"): each says what was
+  expected, with an example where one helps.
+- **The external-value messages are name errors.** A value declared and not
+  used, one whose uses give it no type, and one whose uses give it two types
+  were unlabelled; they are labelled `Name error`, and the playground gives
+  them `SSQL-CODEGEN` (was `SSQL-COMPILER`).
+- **A file with its own tables gets the same messages as one compiled
+  against a schema file.** When a file did not parse, the tables it declares
+  were not read, so a mistake in a query was reported by the parser alone
+  ("expected a number or a quoted text") instead of by what the tables tell
+  (the nearest form of a word, a column's table in the genitive). The
+  declarations of the statements that do parse are now read first.
+- **The playground shows the compiler's own message.** It reworded many
+  messages a second time: "Grammar error" became "Grammar Concordance
+  Error", a lexer error was rewritten, and lists of tables and columns were
+  appended to messages that now carry their own. Its message is now the
+  CLI's, with each byte offset given as a line and column.
+- **A syntax error is labelled `Syntax error`.** The labels named the
+  compiler's stage: "Lexer failed", "Parse errors" (plural, also for one
+  error), "Incomplete statement", and "Schema Parse errors" for the schema.
+  Now they are `Syntax error`, and `Syntax error in the schema`. The message
+  after the label is the same, except for two: a file whose last statement
+  has no `।` ("the last statement does not end with `।`: add it after its
+  last word …"), and a list that mixes `च` and `वा`, which quotes with backticks. The
+  playground keeps the code `SSQL-LEXER` for a source it cannot read.
+- **The CLI shows the line of the mistake.** Under a message that places a
+  word, the CLI prints that line of the source with the word between `»`
+  and `«`:
+
+      Grammar error: `आह्रियेताम्` at line 1, column 41 is dual …
+        |
+      1 | पुस्तकेभ्यः शीर्षकम् च मूल्यम् च भाषा च »आह्रियेताम्« ।
+
+  The word is marked in the line rather than by carets under it, since
+  terminals do not agree on how wide a Devanagari vowel sign is.
+
 ## 0.5.1 (2026-12-11)
 
 Nothing to change: every source that compiled on 0.5.0 compiles to the same

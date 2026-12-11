@@ -238,8 +238,68 @@ fn parse_with_groups_within(tokens: &[Token], budget: u64) -> Result<(crate::ast
         }
         _ => match diagnose::diagnose(tokens) {
             Some(message) => Err(vec![message]),
-            None => Err(errors.iter().map(describe_error).collect()),
+            None => Err(relevant_errors(tokens, errors).iter().map(describe_error).collect()),
         },
+    }
+}
+
+/// A word a च/वा list can really end before: a verb, the statement's end, the
+/// `इति` of a pair or clause, a pronoun that takes the list, a predicate, or
+/// a function call's `प्रदाय`. Before any other word the list stopped because
+/// its next item failed to parse.
+fn ends_list(token: &Token) -> bool {
+    matches!(
+        token,
+        Token::FetchVerb(_) | Token::InsertVerb(_) | Token::UpdateVerb(_) | Token::DeleteVerb | Token::Purnadanda | Token::Iti
+            | Token::Ityayoh(_) | Token::Ityesham(_) | Token::Ityeshu(_) | Token::Ityetasam(_) | Token::Ityasmat(_) | Token::Ityasyah(_)
+            | Token::Ityasya(_) | Token::Tritiya { .. } | Token::Madhye | Token::Asti | Token::Nasti | Token::Pradaya | Token::Eof
+    )
+}
+
+/// The list checks' errors (`conj_list`): a missing last च / वा, or a lone one.
+fn is_list_error(message: &str) -> bool {
+    message.starts_with("a single item takes no ") || message.starts_with("every item of a ")
+}
+
+/// An error that names only what the parser expected, not what is wrong.
+fn is_generic(e: &Rich<'_, Token>) -> bool {
+    match e.reason() {
+        chumsky::error::RichReason::Custom(m) => m.starts_with("expected ") || m.starts_with("Expected "),
+        _ => true,
+    }
+}
+
+/// The errors of a failed parse worth showing (internal issue 0013). The
+/// parse has already failed, so this changes only what is said, never what is
+/// accepted.
+/// - A list check fires when a list stops early because its next item failed
+///   to parse: the list looks finished with a stray `च`, or its last item
+///   seems to lack one. When the list is followed by a word it cannot end
+///   before (`ends_list`) and a later error exists, the list error is that
+///   failure's echo, so drop it.
+/// - Once a specific error is left, the generic ones ("found … where … was
+///   expected") are where the parser gave up after it, so drop them.
+fn relevant_errors<'a>(tokens: &[Token], errors: Vec<Rich<'a, Token>>) -> Vec<Rich<'a, Token>> {
+    let message = |e: &Rich<'a, Token>| match e.reason() {
+        chumsky::error::RichReason::Custom(m) => m.clone(),
+        _ => String::new(),
+    };
+    let echoes: Vec<bool> = errors
+        .iter()
+        .map(|e| {
+            is_list_error(&message(e))
+                && !tokens.get(e.span().end).is_none_or(ends_list)
+                && errors.iter().any(|other| other.span().start >= e.span().end && !is_list_error(&message(other)))
+        })
+        .collect();
+    let kept: Vec<Rich<'a, Token>> = errors.iter().zip(&echoes).filter(|(_, echo)| !**echo).map(|(e, _)| e.clone()).collect();
+    let specific: Vec<Rich<'a, Token>> = kept.iter().filter(|e| !is_generic(e)).cloned().collect();
+    if !specific.is_empty() {
+        specific
+    } else if !kept.is_empty() {
+        kept
+    } else {
+        errors
     }
 }
 
@@ -298,7 +358,7 @@ fn describe_error(e: &Rich<'_, Token>) -> String {
     let at = format!(" at {}..{}", e.span().start, e.span().end);
     match e.reason() {
         RichReason::Custom(msg) => {
-            let reserved = msg.contains("Expected Identifier");
+            let reserved = msg == common::EXPECTED_NAME;
             match (reserved, e.found()) {
                 (true, Some(found)) => format!(
                     "`{}` is an SSQL keyword, which cannot be used as a table, column or alias name here{}",

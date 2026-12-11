@@ -8,6 +8,7 @@ use crate::ast::{
     LogicalOperator, CaseArm, AggFunc, SetOperation, BinaryOperator,
 };
 use crate::codegen::traits::{SqlDialectAdaptor, ColumnExpr, TableRef};
+use crate::diagnostics::{Diagnostic, Location};
 use crate::schema::{Schema, ScopedColumn};
 
 use std::collections::HashMap;
@@ -336,8 +337,8 @@ impl<'a> AstCodeGen<'a> {
     }
 
     fn check_available(&self, name: &str) -> Result<()> {
-        if let Some((sql, dialect)) = self.unavailable_builtin(name) {
-            anyhow::bail!("`{}` ({}) has no equivalent in {}, so this query cannot be compiled for it", name, sql, dialect);
+        if let Some((_, target)) = self.unavailable_builtin(name) {
+            return Err(Diagnostic::NoEquivalentInTarget { name: name.to_string(), target, location: None }.into());
         }
         Ok(())
     }
@@ -387,14 +388,15 @@ impl<'a> AstCodeGen<'a> {
     /// The built-in name to write instead of `word`: the inflected name of a
     /// bare stem (`वर्गमूल` → `वर्गमूलम्`), or the one name kept for a
     /// function that had several (expert review Q7b).
-    fn builtin_form_of_stem(&self, word: &str) -> Option<String> {
+    fn builtin_form_of_stem(&self, word: &str, span: Option<(usize, usize)>) -> Option<Diagnostic> {
+        let location = Location::tokens(span);
         if let Some((_, kept)) = RETIRED_FUNCTION_NAMES.iter().find(|(old, _)| *old == word) {
-            return Some(format!("`{}` is no longer a function name; the function is `{}`", word, kept));
+            return Some(Diagnostic::RetiredFunctionName { word: word.to_string(), kept: kept.to_string(), location });
         }
         [format!("{}म्", word), format!("{}ः", word)]
             .into_iter()
             .find(|form| self.get_builtin_function(form).is_some())
-            .map(|form| format!("`{}` is a bare stem, not a word; write `{}`", word, form))
+            .map(|form| Diagnostic::BareFunctionStem { word: word.to_string(), form, location })
     }
 
     fn is_known_function(&self, name: &str) -> bool {
@@ -690,10 +692,11 @@ impl<'a> AstCodeGen<'a> {
         for candidate in [column.text.as_str(), column.pratipadika.as_str()] {
             if let Some((sql_name, _, owner)) = self.schema.resolve_column(candidate, Some(table)) {
                 if self.schema.required_columns.contains(&(owner.to_string(), sql_name.to_string())) {
-                    bail!(
-                        "`{}` is declared required (`अनिवार्य`) or a key (`प्राथमिक`), so it always holds a value and cannot be made empty (`रिक्त-`)",
-                        column.text
-                    );
+                    return Err(Diagnostic::RequiredColumnEmptied {
+                        word: column.text.clone(),
+                        location: Location::tokens(column.span),
+                    }
+                    .into());
                 }
                 return Ok(());
             }
@@ -729,12 +732,10 @@ impl<'a> AstCodeGen<'a> {
 
         // Hard-error if the table reference cannot be resolved against the
         // schema so that mismatched table stems or genders surface at compile time.
-        bail!(
-            "Cannot resolve table reference '{}' (stem: '{}') against the schema - \
-             check the table's declared gender/stem match how it's inflected here",
-            ident.text,
-            ident.pratipadika
-        )
+        let stems = self.schema.tables.keys().chain(&self.schema.derived_tables).map(String::as_str);
+        let near: Vec<String> = crate::diagnostics::nearest(&ident.pratipadika, stems).into_iter().map(str::to_string).collect();
+        let tables = if near.is_empty() && self.schema.tables.len() <= 12 { self.schema.table_nominatives() } else { Vec::new() };
+        Err(Diagnostic::UnknownTable { stem: ident.pratipadika.clone(), near, tables, location: Location::tokens(ident.span) }.into())
     }
 
     /// Resolve a Sanskrit table identifier to its declared primary-key
@@ -788,12 +789,18 @@ impl<'a> AstCodeGen<'a> {
                     ScopedColumn::Ambiguous(mut tables) => {
                         tables.sort();
                         tables.dedup();
-                        bail!(
-                            "Column '{}' is ambiguous between JOINed tables {} - qualify it with a genitive (e.g. '<table-name>स्य {}') to disambiguate",
-                            ident.text,
-                            tables.join(", "),
-                            ident.text
-                        );
+                        let qualified = tables
+                            .iter()
+                            .filter_map(|t| self.row_genitive(t))
+                            .map(|g| format!("{} {}", g, ident.text))
+                            .collect();
+                        return Err(Diagnostic::AmbiguousColumn {
+                            word: ident.text.clone(),
+                            tables: tables.into_iter().map(str::to_string).collect(),
+                            qualified,
+                            location: Location::tokens(ident.span),
+                        }
+                        .into());
                     }
                     ScopedColumn::NotFound => {}
                 }
@@ -813,25 +820,39 @@ impl<'a> AstCodeGen<'a> {
                 if in_scope(table) {
                     return Ok((sql_name.to_string(), Some(table.to_string())));
                 }
-                bail!(
-                    "`{}` is not a column of any table this statement reads ({}); it belongs to `{}`",
-                    self.column_word(table, sql_name),
-                    self.active_query_tables.join(", "),
-                    table
-                );
+                return Err(Diagnostic::ColumnNotInScope {
+                    word: self.column_word(table, sql_name),
+                    reads: self.active_query_tables.clone(),
+                    owner: table.to_string(),
+                    location: Location::tokens(ident.span),
+                }
+                .into());
             }
         }
         // Hard-error if a bare column reference in a multi-table query fails
         // to resolve against any table in scope or the schema.
-        if let Some(form) = self.builtin_form_of_stem(&ident.text) {
-            bail!("{}", form);
+        if let Some(d) = self.builtin_form_of_stem(&ident.text, ident.span) {
+            return Err(d.into());
         }
-        bail!(
-            "Cannot resolve column reference '{}' (stem: '{}'){} against the schema",
-            ident.text,
-            ident.pratipadika,
-            table_context.map(|t| format!(" in table context '{}'", t)).unwrap_or_default()
-        )
+        Err(self.unknown_column(ident, table_context).into())
+    }
+
+    /// The error for a word that is no column in reach, with the columns
+    /// spelled nearly the same, in the case it was written in.
+    fn unknown_column(&self, ident: &Identifier, table_context: Option<&str>) -> crate::diagnostics::Diagnostic {
+        let tables: Vec<String> = match table_context {
+            Some(t) => vec![t.to_string()],
+            None => self.active_query_tables.clone(),
+        };
+        let (near, nominatives) = self.schema.column_suggestions(&tables, &ident.text);
+        crate::diagnostics::Diagnostic::UnknownColumn {
+            word: ident.text.clone(),
+            table: table_context.map(str::to_string),
+            near,
+            // Listed only for one known table, and not a long one.
+            columns: if table_context.is_some() && nominatives.len() <= 12 { nominatives } else { Vec::new() },
+            location: crate::diagnostics::Location::tokens(ident.span),
+        }
     }
 
     /// The SQL name of `field`, a column of `table` itself.
@@ -842,9 +863,24 @@ impl<'a> AstCodeGen<'a> {
             }
         }
         if let Some((sql_name, _, owner)) = self.schema.resolve_column(&field.text, Some(table)) {
-            bail!("`{}` is not a column of `{}`; it belongs to `{}`", self.column_word(owner, sql_name), table, owner);
+            return Err(Diagnostic::ColumnOfOtherTable {
+                word: self.column_word(owner, sql_name),
+                table: table.to_string(),
+                owner: owner.to_string(),
+                location: Location::tokens(field.span),
+            }
+            .into());
         }
         self.resolve_column(field, Some(table))
+    }
+
+    /// One row of `table`, in the genitive singular (`पुस्तकस्य`), the
+    /// qualifier of its columns: for messages.
+    fn row_genitive(&self, table: &str) -> Option<String> {
+        let info = self.schema.tables.get(table)?;
+        let mut m = crate::morphology::MorphologyEngine::new().ok()?;
+        m.decline_with_gender(&info.pratipadika, info.gender, crate::types::Vachana::Eka).ok()?
+            .forms.get(&crate::types::Vibhakti::Shashthi).cloned()
     }
 
     /// A column's Sanskrit nominative from its SQL name, for messages: an
@@ -874,15 +910,10 @@ impl<'a> AstCodeGen<'a> {
         }
 
         // Hard-error if the column reference cannot be resolved against the schema.
-        if let Some(form) = self.builtin_form_of_stem(&ident.text) {
-            bail!("{}", form);
+        if let Some(d) = self.builtin_form_of_stem(&ident.text, ident.span) {
+            return Err(d.into());
         }
-        bail!(
-            "Cannot resolve column reference '{}' (stem: '{}'){} against the schema",
-            ident.text,
-            ident.pratipadika,
-            table_context.map(|t| format!(" in table context '{}'", t)).unwrap_or_default()
-        )
+        Err(self.unknown_column(ident, table_context).into())
     }
 
     /// Resolve the declared SQL type (e.g. "text", "date") of a column-like
@@ -954,15 +985,15 @@ impl<'a> AstCodeGen<'a> {
     pub fn generate_expression(&mut self, expr: &Expression, table_alias: Option<&str>, table_context: Option<&str>) -> Result<String> {
         if self.in_insert_value {
             let column = match expr {
-                Expression::FieldAccess { field, .. } => Some(&field.text),
+                Expression::FieldAccess { field, .. } => Some(field),
                 Expression::Identifier(ident)
                     if !(self.parameters.contains(&ident.text) || self.parameters.contains(&ident.pratipadika))
                         && (self.schema.resolve_column(&ident.text, None).is_some()
-                            || self.schema.resolve_column(&ident.pratipadika, None).is_some()) => Some(&ident.text),
+                            || self.schema.resolve_column(&ident.pratipadika, None).is_some()) => Some(ident),
                 _ => None,
             };
             if let Some(column) = column {
-                bail!("`{}` names a column, which has no value in a row that is being inserted: an inserted value is a constant, an external parameter (`बाह्या सञ्ज्ञा`), a subquery or an expression of these", column);
+                return Err(Diagnostic::ColumnInInsertedValue { word: column.text.clone(), location: Location::tokens(column.span) }.into());
             }
             if matches!(expr, Expression::Subquery(_) | Expression::SetOp(_) | Expression::Exists { .. }) {
                 self.in_insert_value = false;
@@ -1177,13 +1208,15 @@ impl<'a> AstCodeGen<'a> {
                 // UDF must not reach SQL as a call (e.g. `माध्यम्(t1.price)`),
                 // where it only fails at run time.
                 if trans_name == *name && name.chars().any(|c| ('\u{0900}'..='\u{097F}').contains(&c)) {
-                    if let Some(form) = self.builtin_form_of_stem(name) {
-                        anyhow::bail!("{}", form);
+                    if let Some(d) = self.builtin_form_of_stem(name, None) {
+                        return Err(d.into());
                     }
-                    anyhow::bail!(
-                        "Unknown function `{}`: it is neither an SSQL function nor a pure function (`शुद्धम् कार्यम्`)",
-                        name
-                    );
+                    let functions = crate::reserved_words::BUILTIN_FUNCTION_WORDS
+                        .iter()
+                        .copied()
+                        .chain(self.schema.functions.keys().map(String::as_str));
+                    let near = crate::diagnostics::nearest(name, functions).into_iter().map(str::to_string).collect();
+                    return Err(Diagnostic::UnknownFunction { name: name.clone(), near, location: None }.into());
                 }
                 
                 // Builtins that need more than the one value they are said of
@@ -1195,10 +1228,18 @@ impl<'a> AstCodeGen<'a> {
                     _ => 0,
                 };
                 if args.len() < min_args {
-                    anyhow::bail!(
-                        "`{}` ({}) needs {} arguments but was given {} (e.g. `शीर्षके १ स्थानात् आरभ्य ३ वर्णानाम् खण्डः` for SUBSTR)",
-                        name, trans_name.to_uppercase(), min_args, args.len()
-                    );
+                    let example = match trans_name.to_lowercase().as_str() {
+                        "substr" => Some("शीर्षके १ स्थानात् आरभ्य ३ वर्णानाम् खण्डः"),
+                        _ => None,
+                    };
+                    return Err(Diagnostic::TooFewArguments {
+                        name: name.clone(),
+                        needed: min_args,
+                        given: args.len(),
+                        example,
+                        location: None,
+                    }
+                    .into());
                 }
 
                 // Special handling for Dialect-specific functions (e.g. Date parts)
@@ -1243,11 +1284,12 @@ impl<'a> AstCodeGen<'a> {
                             if let Some(val) = found {
                                 ordered.push(val);
                             } else {
-                                bail!(
-                                    "Missing named argument '{}' in call to UDF '{}'",
-                                    expected_stem,
-                                    name
-                                );
+                                return Err(Diagnostic::MissingNamedArgument {
+                                    function: name.clone(),
+                                    parameter: expected_stem.to_string(),
+                                    location: None,
+                                }
+                                .into());
                             }
                         }
                         ordered

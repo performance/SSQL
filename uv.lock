@@ -269,12 +269,12 @@ wheels = [
 
 [[package]]
 name = "ssql"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "ssql-py" }
 
 [[package]]
 name = "ssql-dev"
-version = "0.5.1"
+version = "0.5.2"
 source = { virtual = "." }
 
 [package.dev-dependencies]

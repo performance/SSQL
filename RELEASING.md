@@ -67,23 +67,29 @@ PATCH for fixes.
    - `uv run verify_all.py --dialect all`;
    - `uv run pytest`;
    - `uv run python3 scripts/check_frontend_parity.py`.
-2. Decide the number with the rules above.
-3. `uv run python3 scripts/bump_version.py X.Y.Z`. It sets every place and
+   Use `--no-fail-fast` with the first: without it, cargo stops at the
+   first failing test binary and the tests after it do not run.
+2. Read what the messages say: `git diff <previous tag> --
+   tests/messages/catalog.md` shows every message that changed since the
+   last release. A changed message goes in the changelog under
+   **Changed**; one that got worse is fixed before the release.
+3. Decide the number with the rules above.
+4. `uv run python3 scripts/bump_version.py X.Y.Z`. It sets every place and
    refreshes the lockfiles.
-4. Add the release to `CHANGELOG.md`:
+5. Add the release to `CHANGELOG.md`:
    - under **Breaking**, say what to change and give a before/after example
      for each item;
    - then **Fixed**, **Added** and **Changed**.
-5. Rebuild the artifacts: `uv run python3 website/build_site.py`. Delete the
+6. Rebuild the artifacts: `uv run python3 website/build_site.py`. Delete the
    previous version's files from `website/downloads/`, so that the download
    list offers only the release.
-6. Run step 1 again on the result, and commit.
-7. Publish:
+7. Run step 1 again on the result, and commit.
+8. Publish:
    - put `main`'s tree onto `research_preview` as one commit;
    - tag that commit `vX.Y.Z`;
    - push the branch and the tag;
    - watch CI and the Pages deploy until both finish.
-8. Check the public downloads:
+9. Check the public downloads:
    - install the wheel from
      `https://performance.github.io/SSQL/downloads/` into a fresh
      environment;

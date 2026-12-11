@@ -2,6 +2,10 @@
 //! modules: literals, plain/field-access identifiers, and the shared
 //! `DataType`/genitive-marker atoms.
 
+/// The error where a name (of a table, column or alias) was expected;
+/// `describe_error` tells a keyword in that place by it.
+pub(crate) const EXPECTED_NAME: &str = "expected a name";
+
 use chumsky::prelude::*;
 use crate::ast::{Expression, Identifier, Literal, DataType, BinaryOperator};
 use crate::types::{Vibhakti, Vachana, VibhaktiForm, SymbolType, Padam};
@@ -11,7 +15,7 @@ pub(crate) fn parse_literal<'a>() -> impl Parser<'a, &'a [Token], Expression, ex
     any().try_map(|tok, span: SimpleSpan| match tok {
         Token::Number(n) => Ok(Expression::Literal(Literal::Number(n))),
         Token::StringLit(s) => Ok(Expression::Literal(Literal::String(s))),
-        _ => Err(Rich::custom(span, "expected literal (number or string)")),
+        _ => Err(Rich::custom(span, "expected a number or a quoted text")),
     })
 }
 
@@ -137,7 +141,7 @@ pub(crate) fn parse_comparison_op<'a>() -> impl Parser<'a, &'a [Token], (BinaryO
         Token::Samam(s) => Ok((BinaryOperator::Equal, s)),
         Token::Sadrusham(s) => Ok((BinaryOperator::Like, s)),
         Token::Anurupena => Ok((BinaryOperator::Regexp, "अनुरूपेण".to_string())),
-        _ => Err(Rich::custom(span, "expected comparison operator")),
+        _ => Err(Rich::custom(span, "expected how the values compare: `अधिकम्`, `न्यूनम्`, `समम्` …")),
     })
 }
 
@@ -403,7 +407,7 @@ pub(crate) fn parse_identifier<'a>() -> impl Parser<'a, &'a [Token], Identifier,
              symbol_type: SymbolType::Column,
              span: Some((span.start(), span.end())),
         }),
-        _ => Err(Rich::custom(span, "Expected Identifier")),
+        _ => Err(Rich::custom(span, EXPECTED_NAME)),
     })
 }
 
@@ -422,7 +426,7 @@ pub(crate) fn parse_any_identifier<'a>() -> impl Parser<'a, &'a [Token], Identif
             Token::Identifier(text) => (text.clone(), text.clone()),
             Token::StringLit(text) => (text.clone(), text.clone()),
             Token::Dinankah => ("दिनाङ्कः".to_string(), "दिनाङ्क".to_string()),
-            _ => return Err(Rich::custom(span, "Expected Identifier")),
+            _ => return Err(Rich::custom(span, EXPECTED_NAME)),
         };
         Ok(Identifier {
             text: text.clone(),

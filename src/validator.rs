@@ -8,6 +8,7 @@
 use crate::ast::{AstNode, Statement, DqlStatement, Expression, SetOpStatement};
 use crate::schema::Schema;
 use crate::types::{Linga, Vachana, Vibhakti};
+use crate::diagnostics::{Diagnostic, Location, VerbAction};
 use anyhow::Result;
 use std::collections::HashMap;
 
@@ -89,32 +90,32 @@ impl<'a> Validator<'a> {
         }
         let (count, verb, forms, action) = match dml {
             crate::ast::DmlStatement::Insert { values, verb, .. } => {
-                (list_len(values), verb, ["निवेश्यताम्", "निवेश्येताम्", "निवेश्यन्ताम्"], "inserts")
+                (list_len(values), verb, ["निवेश्यताम्", "निवेश्येताम्", "निवेश्यन्ताम्"], VerbAction::Insert)
             }
             crate::ast::DmlStatement::InsertSelect { columns, query, verb, .. } => {
                 let n = columns.as_ref().map(|c| c.len()).unwrap_or(query.select.columns.len());
-                (n, verb, ["निवेश्यताम्", "निवेश्येताम्", "निवेश्यन्ताम्"], "inserts")
+                (n, verb, ["निवेश्यताम्", "निवेश्येताम्", "निवेश्यन्ताम्"], VerbAction::Insert)
             }
             crate::ast::DmlStatement::Update { set_clause, verb, .. } => {
-                (list_len(&set_clause.assignments), verb, ["परिवर्त्यताम्", "परिवर्त्येताम्", "परिवर्त्यन्ताम्"], "changes")
+                (list_len(&set_clause.assignments), verb, ["परिवर्त्यताम्", "परिवर्त्येताम्", "परिवर्त्यन्ताम्"], VerbAction::Update)
             }
             crate::ast::DmlStatement::Delete { .. } => return,
         };
-        let (expected, vachana) = match count {
-            1 => (forms[0], "एकवचनम्"),
-            2 => (forms[1], "द्विवचनम्"),
-            _ => (forms[2], "बहुवचनम्"),
+        let expected = match count {
+            1 => forms[0],
+            2 => forms[1],
+            _ => forms[2],
         };
         if verb != expected {
-            self.warnings.push(format!(
-                "Grammar Warning: Subject-Verb Agreement Mismatch. The statement {} {} {}, which needs '{}' ({}), but you used '{}'",
+            let verb_number = [Vachana::Eka, Vachana::Dvi, Vachana::Bahu].into_iter().zip(forms).find(|(_, f)| f == verb).map(|(n, _)| n);
+            self.warnings.push(Diagnostic::VerbNumber {
+                verb: verb.to_string(),
+                verb_number,
                 action,
                 count,
-                if count == 1 { "column" } else { "columns" },
-                expected,
-                vachana,
-                verb
-            ));
+                expected: expected.to_string(),
+                location: None,
+            }.labelled());
         }
     }
 
@@ -129,7 +130,7 @@ impl<'a> Validator<'a> {
                         .or_else(|| self.schema.resolve_column(&p.name.pratipadika, None));
                     if let Some((sql_name, _, _)) = column {
                         self.warnings.push(format!(
-                            "Grammar Warning: the external value `{}` has the name of the column `{}`; give it a name of its own",
+                            "Grammar error: the external value `{}` has the name of the column `{}`; give it a name of its own",
                             p.name.text, sql_name
                         ));
                     }
@@ -148,7 +149,7 @@ impl<'a> Validator<'a> {
                         Self::statement_tables(stmt, &mut tables);
                         if let Some(t) = tables.iter().find(|t| consumed.contains(t)) {
                             self.warnings.push(format!(
-                                "Grammar Warning: `{}` was declared for the statement before; a declaration belongs to the one statement after it, so declare it again here",
+                                "Grammar error: `{}` was declared for the statement before; a declaration belongs to the one statement after it, so declare it again here",
                                 t
                             ));
                         }
@@ -183,17 +184,11 @@ impl<'a> Validator<'a> {
         }
         let columns = dql.select.columns.len().max(1);
         let (verb, vachana) = match columns {
-            1 => ("आह्रियताम्", "एकवचनम्"),
-            2 => ("आह्रियेताम्", "द्विवचनम्"),
-            _ => ("आह्रियन्ताम्", "बहुवचनम्"),
+            1 => ("आह्रियताम्", Vachana::Eka),
+            2 => ("आह्रियेताम्", Vachana::Dvi),
+            _ => ("आह्रियन्ताम्", Vachana::Bahu),
         };
-        self.warnings.push(format!(
-            "Missing action verb: the query projects {} {} and needs '{}' ({}) before '।'.",
-            columns,
-            if columns == 1 { "column" } else { "columns" },
-            verb,
-            vachana
-        ));
+        self.warnings.push(Diagnostic::MissingVerb { count: columns, verb, vachana, location: None }.labelled());
     }
 
     fn visit_statement(&mut self, stmt: &Statement) {
@@ -221,9 +216,9 @@ impl<'a> Validator<'a> {
                         _ => Some("is not a single query".to_string()),
                     };
                     if let Some(why) = shape {
-                        let plural = self.plural_declaration(&name.pratipadika);
+                        let plural = self.plural_declaration(&name.pratipadika).map(|d| format!(": `{}`", d)).unwrap_or_default();
                         self.errors.push(format!(
-                            "`{}` is declared singular, so it names one value, but its query {}; a query that gives rows is a collection, declared plural and named by its rows{}",
+                            "Grammar error: `{}` is declared singular, so it names one value, but its query {}; a query that gives rows is a collection, declared plural and named by its rows{}",
                             name.text, why, plural
                         ));
                     }
@@ -290,18 +285,14 @@ impl<'a> Validator<'a> {
                         let table_name = &create_idx.table_name;
                         let table_p = self.schema.resolve_pratipadika(&table_name.text);
                         if table_p.is_none() {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Table '{}' is not defined in the schema",
-                                table_name.text
-                            ));
+                            let d = self.table_not_declared(table_name, Vibhakti::Shashthi);
+                            self.warnings.push(d.labelled());
                         } else {
                             let table_p_str = table_p.unwrap();
                             for col in &create_idx.columns {
                                 if self.schema.resolve_column(&col.name.text, Some(table_p_str)).is_none() {
-                                    self.warnings.push(format!(
-                                        "Grammar Warning: Column '{}' does not exist in table '{}'",
-                                        col.name.text, table_name.text
-                                    ));
+                                    let d = self.ddl_unknown_column(&col.name, table_name, table_p_str);
+                                    self.warnings.push(d.labelled());
                                 }
                             }
                         }
@@ -310,51 +301,38 @@ impl<'a> Validator<'a> {
                         let table_name = &alter_stmt.table_name;
                         let table_p = self.schema.resolve_pratipadika(&table_name.text);
                         if table_p.is_none() {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Table '{}' is not defined in the schema",
-                                table_name.text
-                            ));
+                            let d = self.table_not_declared(table_name, Vibhakti::Prathama);
+                            self.warnings.push(d.labelled());
                         } else {
                             let table_p_str = table_p.unwrap();
                             match &alter_stmt.action {
                                 crate::ast::AlterAction::AddColumn(column_def) => {
                                     if self.schema.dialect == "sqlite" {
                                         for constraint in &column_def.constraints {
-                                            match constraint {
-                                                crate::ast::Constraint::PrimaryKey => {
-                                                    self.warnings.push(
-                                                        "Dialect Warning: SQLite does not support adding PRIMARY KEY columns via ALTER TABLE".to_string()
-                                                    );
-                                                }
-                                                crate::ast::Constraint::Unique => {
-                                                    self.warnings.push(
-                                                        "Dialect Warning: SQLite does not support adding UNIQUE columns via ALTER TABLE".to_string()
-                                                    );
-                                                }
-                                                crate::ast::Constraint::NotNull => {
-                                                    self.warnings.push(
-                                                        "Dialect Warning: Adding a NOT NULL column in SQLite via ALTER TABLE requires a DEFAULT value or a table copy".to_string()
-                                                    );
-                                                }
-                                                _ => {}
-                                            }
+                                            let marker = match constraint {
+                                                crate::ast::Constraint::PrimaryKey => "प्राथमिक",
+                                                crate::ast::Constraint::Unique => "अद्वितीय",
+                                                crate::ast::Constraint::NotNull => "अनिवार्य",
+                                                _ => continue,
+                                            };
+                                            self.warnings.push(Diagnostic::TargetCannotAddColumn {
+                                                word: column_def.name.text.clone(),
+                                                marker,
+                                                location: Location::tokens(column_def.name.span),
+                                            }.labelled());
                                         }
                                     }
                                 }
                                 crate::ast::AlterAction::DropColumn(col_name) => {
                                     if self.schema.resolve_column(&col_name.text, Some(table_p_str)).is_none() {
-                                        self.warnings.push(format!(
-                                            "Grammar Warning: Column '{}' does not exist in table '{}'",
-                                            col_name.text, table_name.text
-                                        ));
+                                        let d = self.ddl_unknown_column(col_name, table_name, table_p_str);
+                                        self.warnings.push(d.labelled());
                                     }
                                 }
                                 crate::ast::AlterAction::RenameColumn { old_name, .. } => {
                                     if self.schema.resolve_column(&old_name.text, Some(table_p_str)).is_none() {
-                                        self.warnings.push(format!(
-                                            "Grammar Warning: Column '{}' does not exist in table '{}'",
-                                            old_name.text, table_name.text
-                                        ));
+                                        let d = self.ddl_unknown_column(old_name, table_name, table_p_str);
+                                        self.warnings.push(d.labelled());
                                     }
                                 }
                                 _ => {}
@@ -364,16 +342,20 @@ impl<'a> Validator<'a> {
                     crate::ast::DdlStatement::CreateUdf(udf_stmt) => {
                         {
                             let param_count = udf_stmt.params.len();
-                            let expected_verb = match param_count {
-                                1 => "दीयते",
-                                2 => "दीयेते",
-                                _ => "दीयन्ते",
+                            let (expected_verb, vachana) = match param_count {
+                                1 => ("दीयते", Vachana::Eka),
+                                2 => ("दीयेते", Vachana::Dvi),
+                                _ => ("दीयन्ते", Vachana::Bahu),
                             };
                             if udf_stmt.param_verb != expected_verb {
-                                self.warnings.push(format!(
-                                    "Grammar Warning: UDF parameter verb number mismatch in '{}'. Declared {} parameter(s) (requires '{}'), but you used '{}'",
-                                    udf_stmt.name.text, param_count, expected_verb, udf_stmt.param_verb
-                                ));
+                                self.warnings.push(Diagnostic::ParameterVerb {
+                                    function: udf_stmt.name.text.clone(),
+                                    count: param_count,
+                                    verb: udf_stmt.param_verb.clone(),
+                                    vachana,
+                                    expected: expected_verb,
+                                    location: Location::tokens(udf_stmt.name.span),
+                                }.labelled());
                             }
                         }
                     }
@@ -382,6 +364,40 @@ impl<'a> Validator<'a> {
             },
             Statement::Tcl(_tcl) => {}
             _ => {}
+        }
+    }
+
+    /// An index or ALTER TABLE on a word that names no declared table.
+    /// `case` is the case the table stands in (a DDL name carries none of
+    /// its own): the nominative in ALTER TABLE, the genitive in an index.
+    fn table_not_declared(&self, table: &crate::ast::Identifier, case: Vibhakti) -> Diagnostic {
+        // A declared stem spelled nearly the same, in the plural of `case`;
+        // else the forms spelled nearly the same.
+        let mut near: Vec<String> = crate::diagnostics::nearest(&table.pratipadika, self.schema.tables.keys().map(String::as_str))
+            .into_iter()
+            .filter_map(|stem| {
+                let info = self.schema.tables.get(stem)?;
+                crate::morphology::MorphologyEngine::new().ok()?
+                    .decline_with_gender(&info.pratipadika, info.gender, Vachana::Bahu).ok()?
+                    .forms.get(&case).cloned()
+            })
+            .collect();
+        if near.is_empty() {
+            near = self.schema.tables_near(&table.text);
+        }
+        let tables = if near.is_empty() && self.schema.tables.len() <= 12 { self.schema.table_nominatives() } else { Vec::new() };
+        Diagnostic::TableNotDeclared { word: table.text.clone(), near, tables, location: Location::tokens(table.span) }
+    }
+
+    /// An index or ALTER TABLE naming a word that is no column of its table.
+    fn ddl_unknown_column(&self, column: &crate::ast::Identifier, table: &crate::ast::Identifier, stem: &str) -> Diagnostic {
+        let (near, columns) = self.schema.column_suggestions(&[stem.to_string()], &column.text);
+        Diagnostic::UnknownColumn {
+            word: column.text.clone(),
+            table: Some(table.text.clone()),
+            columns: if near.is_empty() && columns.len() <= 12 { columns } else { Vec::new() },
+            near,
+            location: Location::tokens(column.span),
         }
     }
 
@@ -398,7 +414,7 @@ impl<'a> Validator<'a> {
             // `… LIMIT 2 UNION SELECT …` is not SQL.
             if let Expression::Subquery(branch) = q {
                 if branch.order_by.is_some() || branch.limit.is_some() {
-                    self.warnings.push("Grammar Warning: a branch of a set operation cannot be ordered or limited on its own; order or limit the combined result".to_string());
+                    self.warnings.push("Grammar error: a branch of a set operation cannot be ordered or limited on its own; order or limit the combined result".to_string());
                 }
             }
             
@@ -406,10 +422,7 @@ impl<'a> Validator<'a> {
                 let current_arity = cols.len();
                 if let Some(arity) = expected_arity {
                     if current_arity != arity {
-                        self.warnings.push(format!(
-                            "Grammar Warning: Set operation arity mismatch. Expected {} columns, but subquery returns {} columns",
-                            arity, current_arity
-                        ));
+                        self.warnings.push(Diagnostic::SetOperationArity { first: arity, this: current_arity, location: None }.labelled());
                     }
                 } else {
                     expected_arity = Some(current_arity);
@@ -428,10 +441,7 @@ impl<'a> Validator<'a> {
                             _ => false,
                         };
                         if g1 != g2 && !same_sql_type {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Set operation column gender mismatch at index {}. First subquery has gender {:?}, but subsequent has gender {:?}",
-                                i + 1, g1, g2
-                            ));
+                            self.warnings.push(Diagnostic::SetOperationGender { position: i + 1, first: *g1, this: *g2, location: None }.labelled());
                         }
                     }
                 }
@@ -516,10 +526,16 @@ impl<'a> Validator<'a> {
         let is_ablative = source_table.vibhakti_form.vibhakti == Vibhakti::Panchami;
         let refused = self.check_collection_plural(source_table, Vibhakti::Panchami);
         if !refused && (!is_ablative || source_table.vibhakti_form.vachana != Vachana::Bahu) {
-            self.warnings.push(format!(
-                "Grammar Warning: FROM source table must be in the Ablative Plural form (Panchami Vibhakti, Bahuvachana), but you used '{}'",
-                source_table.text
-            ));
+            let expected = self.schema.tables.get(&table_pratipadika).and_then(|info| {
+                crate::morphology::MorphologyEngine::new().ok()?
+                    .decline_with_gender(&info.pratipadika, info.gender, Vachana::Bahu).ok()?
+                    .forms.get(&Vibhakti::Panchami).cloned()
+            });
+            self.warnings.push(Diagnostic::SourceNotAblative {
+                word: source_table.text.clone(),
+                expected,
+                location: Location::tokens(source_table.span),
+            }.labelled());
         }
         for join in &dql.joins {
             self.check_collection_plural(&join.table, Vibhakti::Tritiya);
@@ -552,11 +568,15 @@ impl<'a> Validator<'a> {
                     Vachana::Dvi => "आह्रियेताम्",
                     Vachana::Bahu => "आह्रियन्ताम्",
                 };
-                self.warnings.push(format!(
-                    "Grammar Warning: Subject-Verb Agreement Mismatch. {} selected, so the verb is `{}`, not `{}`",
-                    if col_count == 1 { "1 column is".to_string() } else { format!("{} columns are", col_count) },
-                    expected, text
-                ));
+                let verb_number = if is_singular { Some(Vachana::Eka) } else if is_dual { Some(Vachana::Dvi) } else if is_plural { Some(Vachana::Bahu) } else { None };
+                self.warnings.push(Diagnostic::VerbNumber {
+                    verb: text.to_string(),
+                    verb_number,
+                    action: VerbAction::Select,
+                    count: col_count,
+                    expected: expected.to_string(),
+                    location: Location::tokens(verb.span),
+                }.labelled());
             }
         }
 
@@ -570,10 +590,7 @@ impl<'a> Validator<'a> {
              if let Some(alias) = &col.alias {
                  self.check_name_length(alias);
                  if crate::reserved_words::is_reserved_builtin(alias) {
-                     self.errors.push(format!(
-                         "'{}' is a reserved builtin function name and cannot be used as an alias",
-                         alias
-                     ));
+                     self.errors.push(Diagnostic::ReservedResultName { name: alias.clone(), location: None }.labelled());
                  }
              }
              self.visit_expression(&col.expr);
@@ -653,33 +670,32 @@ impl<'a> Validator<'a> {
                 None => return false,
             },
         };
+        let location = Location::tokens(table.span);
         if self.cte_numbers.get(&stem) == Some(&Vachana::Eka) {
-            let plural = self.plural_declaration(&stem);
-            self.errors.push(format!(
-                "`{}` names one value (it is declared singular): a value is compared or computed with, not read from, joined, written or combined; to use its rows, declare it plural{}",
-                table.text, plural
-            ));
+            let plural_declaration = self.plural_declaration(&stem);
+            self.errors.push(Diagnostic::ValueUsedAsCollection { word: table.text.clone(), plural_declaration, location }.labelled());
             return true;
         }
-        let number = if table.vibhakti_form.vachana == Vachana::Dvi { "dual" } else { "singular" };
         let mut morph = crate::morphology::MorphologyEngine::new().ok();
         let mut form = |n: Vachana, c: Vibhakti| {
             morph.as_mut()
                 .and_then(|m| m.decline_with_gender(&stem, gender, n).ok())
                 .and_then(|t| t.forms.get(&c).cloned())
         };
-        let instead = match form(Vachana::Bahu, case) {
-            Some(p) if case == Vibhakti::Tritiya => format!(": write `{} सह`", p),
-            Some(p) => format!(": write `{}`", p),
-            None => String::new(),
-        };
-        let one_row = form(Vachana::Eka, Vibhakti::Shashthi)
-            .map(|g| format!(" (the singular is for one row, as in `{} <column>`)", g))
-            .unwrap_or_default();
-        self.errors.push(format!(
-            "`{}` is the {} of `{}`; a table or named query names a collection of rows and is read in the plural{}{}",
-            table.text, number, stem, instead, one_row
-        ));
+        let instead = form(Vachana::Bahu, case).map(|p| if case == Vibhakti::Tritiya { format!("{} सह", p) } else { p });
+        let one_row = form(Vachana::Eka, Vibhakti::Shashthi);
+        // The case the word stands in: its own reading where the slot re-read
+        // it, else the slot's (internal issue 0007).
+        let vibhakti = if table.vibhakti_form.vibhakti == case { case } else { table.vibhakti_form.vibhakti };
+        self.errors.push(Diagnostic::CollectionNotPlural {
+            word: table.text.clone(),
+            stem,
+            vachana: table.vibhakti_form.vachana,
+            vibhakti,
+            instead,
+            one_row,
+            location,
+        }.labelled());
         true
     }
 
@@ -695,21 +711,15 @@ impl<'a> Validator<'a> {
             .cloned()
     }
 
-    /// `: `<plural nominative> … <stem> इति <gender> बहुवचनम्``, the plural
+    /// `<plural nominative> … <stem> इति <gender> बहुवचनम्`, the plural
     /// declaration of a declared CTE, or nothing when it cannot be declined.
-    fn plural_declaration(&self, stem: &str) -> String {
-        let Some(gender) = self.cte_genders.get(stem).copied() else { return String::new() };
-        let gender_word = match gender {
-            Linga::Masculine => "पुंलिङ्गम्",
-            Linga::Feminine => "स्त्रीलिङ्गम्",
-            Linga::Neuter => "नपुंसकलिङ्गम्",
-        };
+    fn plural_declaration(&self, stem: &str) -> Option<String> {
+        let gender = self.cte_genders.get(stem).copied()?;
         crate::morphology::MorphologyEngine::new()
             .ok()
             .and_then(|mut m| m.decline_with_gender(stem, gender, Vachana::Bahu).ok())
             .and_then(|t| t.forms.get(&Vibhakti::Prathama).cloned())
-            .map(|p| format!(": `{} … {} इति {} बहुवचनम्`", p, stem, gender_word))
-            .unwrap_or_default()
+            .map(|p| format!("{} … {} इति {} बहुवचनम्", p, stem, crate::diagnostics::gender_term(gender)))
     }
 
     /// Why a query may give more than one value, or `None` when it certainly
@@ -779,14 +789,14 @@ impl<'a> Validator<'a> {
                             _ => "नपुंसकलिङ्गम्",
                         };
                         self.errors.push(format!(
-                            "`{}` is a collection of rows (a named query declared plural), not a value; a named query used as a value names one value and is declared singular{}, with a query that gives one (an aggregate such as `… माध्यम्`, or one row)",
+                            "Grammar error: `{}` is a collection of rows (a named query declared plural), not a value; a named query used as a value names one value and is declared singular{}, with a query that gives one (an aggregate such as `… माध्यम्`, or one row)",
                             id.text,
                             singular.map(|g| format!(" (`{} … {} इति {} एकवचनम्`)", g, stem, gender_word)).unwrap_or_default()
                         ));
                     }
                     None if self.schema.tables.contains_key(&stem) && id.vibhakti_form.vachana == Vachana::Bahu => {
                         self.errors.push(format!(
-                            "`{}` is a table, a collection of rows, not a value; to compare with one value from it, name that value in a named query declared singular",
+                            "Grammar error: `{}` is a table, a collection of rows, not a value; to compare with one value from it, name that value in a named query declared singular",
                             id.text
                         ));
                     }
@@ -796,7 +806,7 @@ impl<'a> Validator<'a> {
             Expression::Subquery(dql) => {
                 if let Some(why) = Self::single_value_problem(dql) {
                     self.errors.push(format!(
-                        "a query used as a value must give one value, but this one {}",
+                        "Grammar error: a query used as a value must give one value, but this one {}",
                         why
                     ));
                 }
@@ -862,10 +872,12 @@ impl<'a> Validator<'a> {
             .filter_map(|case| crate::morphology::negative_word(gender, Vachana::Eka, case))
             .collect();
         if !expected.is_empty() && !expected.contains(&word.text) {
-            self.warnings.push(format!(
-                "Grammar Warning: `{}` agrees with `{}`: write `{}`",
-                word.text, noun.text, expected[0]
-            ));
+            self.warnings.push(Diagnostic::NegativeAgreement {
+                word: word.text.clone(),
+                noun: noun.text.clone(),
+                expected: expected[0].clone(),
+                location: Location::tokens(word.span),
+            }.labelled());
         }
     }
 
@@ -1049,7 +1061,7 @@ impl<'a> Validator<'a> {
                 continue;
             }
             self.warnings.push(format!(
-                "Grammar Warning: `{}` is neither grouped (`… इति समूहेन`) nor aggregated, so each group has no one value of it: add it to the grouping or take an aggregate of it",
+                "Grammar error: `{}` is neither grouped (`… इति समूहेन`) nor aggregated, so each group has no one value of it: add it to the grouping or take an aggregate of it",
                 word
             ));
             reported.push(word);
@@ -1063,21 +1075,21 @@ impl<'a> Validator<'a> {
             self.warnings.push(Self::AGGREGATE_IN_ROW_FILTER.to_string());
         }
         if dql.group_by.as_ref().map_or(false, |g| g.expressions.iter().any(Self::has_group_aggregate)) {
-            self.warnings.push("Grammar Warning: an aggregate cannot be a grouping key (`… इति समूहेन`): the groups exist before it is computed".to_string());
+            self.warnings.push("Grammar error: an aggregate cannot be a grouping key (`… इति समूहेन`): the groups exist before it is computed".to_string());
         }
         if dql.joins.iter().any(|j| j.condition.as_ref().map_or(false, |c| Self::has_group_aggregate(c))) {
-            self.warnings.push("Grammar Warning: an aggregate cannot be in a join condition (`… इति मेलनेन`): rows are joined before they are grouped; compute it in a CTE and join that".to_string());
+            self.warnings.push("Grammar error: an aggregate cannot be in a join condition (`… इति मेलनेन`): rows are joined before they are grouped; compute it in a CTE and join that".to_string());
         }
         let nested = dql.select.columns.iter().map(|c| &c.expr)
             .chain(dql.having.iter().map(|h| &*h.condition))
             .chain(dql.order_by.iter().flat_map(|o| o.items.iter().map(|i| &*i.expr)))
             .any(Self::has_nested_aggregate);
         if nested {
-            self.warnings.push("Grammar Warning: an aggregate is taken of a group's rows, not of another aggregate; compute the inner one per group in a CTE and aggregate its column".to_string());
+            self.warnings.push("Grammar error: an aggregate is taken of a group's rows, not of another aggregate; compute the inner one per group in a CTE and aggregate its column".to_string());
         }
     }
 
-    const AGGREGATE_IN_ROW_FILTER: &'static str = "Grammar Warning: an aggregate is computed per group, after the row filter (`… इति नियमेन`) has run, so it cannot be in it; a condition on an aggregate is the group filter `… इति समूहनियमेन`";
+    const AGGREGATE_IN_ROW_FILTER: &'static str = "Grammar error: an aggregate is computed per group, after the row filter (`… इति नियमेन`) has run, so it cannot be in it; a condition on an aggregate is the group filter `… इति समूहनियमेन`";
 
     /// The expressions `expr` is made of within its own query (a subquery's
     /// are its own); a window's keys count, as they are read per row.
@@ -1194,7 +1206,7 @@ impl<'a> Validator<'a> {
         }
         if let Some((word, _)) = reads.iter().find(|(_, names)| !names.iter().any(|n| selected.contains(n))) {
             self.warnings.push(format!(
-                "Grammar Warning: distinct rows (`पुनरुक्तिम् विना`) are ordered by the values they hold; `{}` is not selected, so it has no one value per row: select it or order by a selected value",
+                "Grammar error: distinct rows (`पुनरुक्तिम् विना`) are ordered by the values they hold; `{}` is not selected, so it has no one value per row: select it or order by a selected value",
                 word
             ));
         }
@@ -1220,7 +1232,7 @@ impl<'a> Validator<'a> {
             if let Preceding(e) | Following(e) = b {
                 let whole = matches!(&**e, Expression::Literal(crate::ast::Literal::Number(n)) if !n.contains('.'));
                 if !whole {
-                    self.warnings.push("Grammar Warning: a frame's offset (`… पूर्ववर्तितः` / `… अनुवर्तितः`) is a whole number of rows".to_string());
+                    self.warnings.push("Grammar error: a frame's offset (`… पूर्ववर्तितः` / `… अनुवर्तितः`) is a whole number of rows".to_string());
                 }
             }
         }
@@ -1229,7 +1241,7 @@ impl<'a> Validator<'a> {
         let reversed = f.end.as_ref().map_or(false, |e| rank(e) < rank(&f.start)
             || (matches!(f.start, Following(_)) && !matches!(e, Following(_) | UnboundedFollowing)));
         if bad_start || bad_end || reversed {
-            self.warnings.push("Grammar Warning: a frame runs from an earlier row to a later one (`… पूर्ववर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम्`); this one starts after it ends, or starts after every row".to_string());
+            self.warnings.push("Grammar error: a frame runs from an earlier row to a later one (`… पूर्ववर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम्`); this one starts after it ends, or starts after every row".to_string());
         }
     }
 
@@ -1259,7 +1271,7 @@ impl<'a> Validator<'a> {
         windowed |= dql.having.as_ref().map_or(false, |h| Self::has_window(&h.condition));
         windowed |= dql.group_by.as_ref().map_or(false, |g| g.expressions.iter().any(Self::has_window));
         if windowed {
-            self.warnings.push("Grammar Warning: a window function (`… यत्र …`) is computed after the filter, the grouping and the group filter, so it cannot be used in them; compute it in a CTE and filter that".to_string());
+            self.warnings.push("Grammar error: a window function (`… यत्र …`) is computed after the filter, the grouping and the group filter, so it cannot be used in them; compute it in a CTE and filter that".to_string());
         }
         // LIMIT and OFFSET count rows: a whole number, or an external value
         // the application binds one to.
@@ -1268,7 +1280,7 @@ impl<'a> Validator<'a> {
                 let whole = matches!(&**e, Expression::Literal(crate::ast::Literal::Number(n)) if !n.contains('.') && !n.starts_with('-'));
                 let external = matches!(&**e, Expression::Identifier(id) if self.external_values.iter().any(|v| v == &id.text || v == &id.pratipadika));
                 if !whole && !external {
-                    self.warnings.push(format!("Grammar Warning: `{}` takes a whole number of rows, or an external value (`बाह्या सञ्ज्ञा`)", what));
+                    self.warnings.push(format!("Grammar error: `{}` takes a whole number of rows, or an external value (`बाह्या सञ्ज्ञा`)", what));
                 }
             }
         }
@@ -1283,7 +1295,7 @@ impl<'a> Validator<'a> {
             let wildcard = sub.select.columns.iter().any(|c| matches!(c.expr, Expression::Wildcard));
             if sub.select.columns.len() != 1 || wildcard {
                 self.warnings.push(format!(
-                    "Grammar Warning: a subquery used as a value, or as the list of an IN, returns one column; this one returns {}",
+                    "Grammar error: a subquery used as a value, or as the list of `… इत्येषु अस्ति`, gives one column; this one gives {}",
                     if wildcard { "every column".to_string() } else { sub.select.columns.len().to_string() }
                 ));
             }
@@ -1329,7 +1341,7 @@ impl<'a> Validator<'a> {
                 if !wildcard && cols.len() != query.select.columns.len() {
                     let n = |k: usize| if k == 1 { "1 column".to_string() } else { format!("{} columns", k) };
                     self.warnings.push(format!(
-                        "Grammar Warning: {} named but the query selects {}",
+                        "Grammar error: {} named but the query selects {}",
                         if cols.len() == 1 { "1 column is".to_string() } else { format!("{} columns are", cols.len()) },
                         n(query.select.columns.len())
                     ));
@@ -1340,33 +1352,42 @@ impl<'a> Validator<'a> {
         };
         let mut seen = std::collections::HashSet::new();
         if let Some(dup) = columns.iter().find(|c| !seen.insert(c.as_str())) {
-            self.warnings.push(format!("Grammar Warning: `{}` is {} twice in one statement", dup, what));
+            self.warnings.push(format!("Grammar error: `{}` is {} twice in one statement", dup, what));
+        }
+    }
+
+    /// The genitive pronoun of a column's gender and number (`इत्यस्य`,
+    /// `इत्यस्याः` …).
+    fn genitive_pronoun(gender: Linga, vachana: Vachana) -> &'static str {
+        match (gender, vachana) {
+            (_, Vachana::Dvi) => "इत्यनयोः",
+            (Linga::Feminine, Vachana::Eka) => "इत्यस्याः",
+            (Linga::Feminine, Vachana::Bahu) => "इत्यासाम्",
+            (_, Vachana::Eka) => "इत्यस्य",
+            (_, Vachana::Bahu) => "इत्येषाम्",
         }
     }
 
     fn check_table_shape(&mut self, columns: &[crate::ast::ColumnDef]) {
         use crate::ast::Constraint;
-        let keys = columns.iter().filter(|c| c.constraints.contains(&Constraint::PrimaryKey)).count();
-        if keys > 1 {
-            self.warnings.push("Grammar Warning: a table has one primary key (`प्राथमिक`); this one marks several columns".to_string());
+        // Placed at the second key.
+        if let Some(second) = columns.iter().filter(|c| c.constraints.contains(&Constraint::PrimaryKey)).nth(1) {
+            self.warnings.push(Diagnostic::SeveralPrimaryKeys { word: second.name.text.clone(), location: Location::tokens(second.name.span) }.labelled());
         }
         let mut physical = std::collections::HashSet::new();
         for col in columns {
             let name = col.sql_name.clone().unwrap_or_else(|| col.name.text.clone());
             if !physical.insert(name.clone()) {
-                self.warnings.push(format!("Grammar Warning: two columns are both named `{}`", name));
+                self.warnings.push(Diagnostic::DuplicateColumnName { name, location: Location::tokens(col.name.span) }.labelled());
             }
             let c = &col.constraints;
             if c.contains(&Constraint::AutoIncrement)
                 && (!c.contains(&Constraint::PrimaryKey) || col.data_type != crate::ast::DataType::Integer)
             {
-                self.warnings.push(format!(
-                    "Grammar Warning: `{}`: only an integer primary key counts by itself (`प्राथमिकी क्रमिका … पूर्णाङ्कः`)",
-                    col.name.text
-                ));
+                self.warnings.push(Diagnostic::CounterNotIntegerKey { word: col.name.text.clone(), location: Location::tokens(col.name.span) }.labelled());
             }
             if c.contains(&Constraint::NotNull) && c.contains(&Constraint::Null) {
-                self.warnings.push(format!("Grammar Warning: `{}` is both required and optional", col.name.text));
+                self.warnings.push(Diagnostic::RequiredAndOptional { word: col.name.text.clone(), location: Location::tokens(col.name.span) }.labelled());
             }
         }
     }
@@ -1377,10 +1398,7 @@ impl<'a> Validator<'a> {
     /// one source compiles on both.
     fn check_name_length(&mut self, name: &str) {
         if name.len() > 63 {
-            self.warnings.push(format!(
-                "Grammar Warning: `{}` is {} bytes, and PostgreSQL keeps only 63 bytes of a name (about 21 Devanagari letters): use a shorter name",
-                name, name.len()
-            ));
+            self.warnings.push(Diagnostic::NameTooLong { name: name.to_string(), bytes: name.len(), location: None }.labelled());
         }
     }
 
@@ -1403,7 +1421,7 @@ impl<'a> Validator<'a> {
                 _ => return,
             };
             self.warnings.push(format!(
-                "Grammar Warning: `{}` is a genitive plural, which is only an aggregate's argument (`… योगः`); here the column is in the singular",
+                "Grammar error: `{}` is a genitive plural, which is only an aggregate's argument (`… योगः`); here the column is in the singular",
                 word
             ));
         }
@@ -1424,7 +1442,7 @@ impl<'a> Validator<'a> {
         if let Some(accusative) = self.schema.column_case_form(word, context.as_deref(), crate::types::Vibhakti::Dvitiya) {
             if &accusative != word {
                 self.warnings.push(format!(
-                    "Grammar Warning: the object of `{}` is in the accusative: write `{}`, not `{}`",
+                    "Grammar error: the object of `{}` is in the accusative: write `{}`, not `{}`",
                     gerund, accusative, word
                 ));
             }
@@ -1442,7 +1460,7 @@ impl<'a> Validator<'a> {
                         !(t.contains("text") || t.contains("char") || t.contains("date") || t.contains("time"))
                     });
                     if !numeric {
-                        self.warnings.push("Grammar Warning: `ऋणात्मक` makes a number negative; this column does not hold numbers".to_string());
+                        self.warnings.push("Grammar error: `ऋणात्मक` makes a number negative; this column does not hold numbers".to_string());
                     }
                     if let (Some(word), Some(value)) = (pronoun_token, args.first()) {
                         self.check_negative_agreement(word, value);
@@ -1481,10 +1499,13 @@ impl<'a> Validator<'a> {
                     if let (Some(gender), _) = self.get_expr_gender_and_vachana(&args[0]) {
                         let expected = if gender == Linga::Feminine { "इत्यनया" } else { "इत्यनेन" };
                         if p_id.text != expected {
-                            self.warnings.push(format!(
-                                "Grammar Warning: the pronoun agrees with the function's first operand, which is {:?}: write `{}`, not `{}`",
-                                gender, expected, p_id.text
-                            ));
+                            self.warnings.push(Diagnostic::PronounAgreement {
+                                pronoun: p_id.text.clone(),
+                                gender,
+                                vachana: Vachana::Eka,
+                                expected: Some(expected.to_string()),
+                                location: Location::tokens(p_id.span),
+                            }.labelled());
                         }
                     }
                 }
@@ -1494,23 +1515,15 @@ impl<'a> Validator<'a> {
                         let vachana = arg_vachana.unwrap_or(Vachana::Eka);
                         if let Some(p_id) = pronoun_token {
                             let p_text = &p_id.text;
-                            let ok = match gender {
-                                Linga::Masculine | Linga::Neuter => match vachana {
-                                    Vachana::Eka => p_text == "इत्यस्य",
-                                    Vachana::Dvi => p_text == "इत्यनयोः",
-                                    Vachana::Bahu => p_text == "इत्येषाम्",
-                                },
-                                Linga::Feminine => match vachana {
-                                    Vachana::Eka => p_text == "इत्यस्याः",
-                                    Vachana::Dvi => p_text == "इत्यनयोः",
-                                    Vachana::Bahu => p_text == "इत्यासाम्",
-                                },
-                            };
-                            if !ok {
-                                self.warnings.push(format!(
-                                    "Grammar Warning: Function pronoun gender/number mismatch. Argument has gender {:?} and number {:?}, but you used pronoun '{}'",
-                                    gender, vachana, p_text
-                                ));
+                            let expected = Self::genitive_pronoun(gender, vachana);
+                            if p_text != expected {
+                                self.warnings.push(Diagnostic::PronounAgreement {
+                                    pronoun: p_text.clone(),
+                                    gender,
+                                    vachana,
+                                    expected: Some(expected.to_string()),
+                                    location: Location::tokens(p_id.span),
+                                }.labelled());
                             }
                         }
                     }
@@ -1518,7 +1531,7 @@ impl<'a> Validator<'a> {
             },
             // `१.२.३` is not a number.
             Expression::Literal(crate::ast::Literal::Number(n)) if n.matches('.').count() > 1 => {
-                self.warnings.push(format!("Grammar Warning: `{}` is not a number: it has more than one decimal point", n));
+                self.warnings.push(format!("Grammar error: `{}` is not a number: it has more than one decimal point", n));
             }
             Expression::SanskritComparison { left, op, right, pronoun, adjective } => {
                 self.visit_expression(left);
@@ -1568,27 +1581,31 @@ impl<'a> Validator<'a> {
                         };
                         if !ok && is_in && item_count > 2 && matches!(p.as_str(), "इत्येषु" | "इत्यासु") {
                             // Right number, wrong gender.
-                            self.warnings.push(format!(
-                                "Grammar Warning: Pronoun Gender Mismatch. The column is {}, so the list's pronoun is `{}`, not `{}`",
-                                if gender == Linga::Feminine { "feminine" } else { "masculine or neuter" }, in_pronoun, p
-                            ));
+                            self.warnings.push(Diagnostic::ListPronounGender {
+                                pronoun: p.clone(),
+                                feminine: gender == Linga::Feminine,
+                                expected: in_pronoun.to_string(),
+                                location: Location::tokens(p_id.span),
+                            }.labelled());
                         } else if !ok && is_in {
                             self.warnings.push(format!(
-                                "Grammar Warning: the list has {} values, so its pronoun is the locative `{}`, not `{}`",
+                                "Grammar error: the list has {} values, so its pronoun is the locative `{}`, not `{}`",
                                 item_count, in_pronoun, p
                             ));
                         } else if !ok && !p.starts_with("इत्य") {
                             // A column in the instrumental, not the pronoun.
                             self.warnings.push(format!(
-                                "Grammar Warning: `{}` is a column in the instrumental; a compared column is named with the pronoun: `पुस्तकस्य प्रकाशनवर्षम् इत्यनेन समम्`",
+                                "Grammar error: `{}` is a column in the instrumental; a compared column is named with the pronoun: `पुस्तकस्य प्रकाशनवर्षम् इत्यनेन समम्`",
                                 p
                             ));
                         } else if !ok {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Pronoun Gender Mismatch. `{}` must agree with the column ({}){}",
-                                p, gender_number(gender, vachana),
-                                expected_pronoun(p, gender, vachana).map(|e| format!(": write `{}`", e)).unwrap_or_default()
-                            ));
+                            self.warnings.push(Diagnostic::PronounAgreement {
+                                pronoun: p.clone(),
+                                gender,
+                                vachana,
+                                expected: expected_pronoun(p, gender, vachana).map(str::to_string),
+                                location: Location::tokens(p_id.span),
+                            }.labelled());
                         }
                     }
 
@@ -1618,11 +1635,13 @@ impl<'a> Validator<'a> {
                             }
                         };
                         if !ok {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Adjective Gender Mismatch. `{}` must agree with the column ({}){}",
-                                adj, gender_number(gender, vachana),
-                                expected_adjective(adj, gender, vachana).map(|e| format!(": write `{}`", e)).unwrap_or_default()
-                            ));
+                            self.warnings.push(Diagnostic::AdjectiveAgreement {
+                                adjective: adj.clone(),
+                                gender,
+                                vachana,
+                                expected: expected_adjective(adj, gender, vachana),
+                                location: Location::tokens(adj_id.span),
+                            }.labelled());
                         }
                     }
                 }
@@ -1638,7 +1657,7 @@ impl<'a> Validator<'a> {
                         t.contains("date") || t.contains("time")
                     });
                     if is_date {
-                        self.warnings.push("Grammar Warning: arithmetic on a date is not available, since SQLite and PostgreSQL read it differently; `अन्तरम्` gives the days from a date to today, and `वर्षम्`, `मासः` and `दिनम्` its parts".to_string());
+                        self.warnings.push("Grammar error: arithmetic on a date is not available, since SQLite and PostgreSQL read it differently; `अन्तरम्` gives the days from a date to today, and `वर्षम्`, `मासः` and `दिनम्` its parts".to_string());
                     }
                 }
                 // The object of a gerund is in the accusative: what is taken
@@ -1665,7 +1684,7 @@ impl<'a> Validator<'a> {
                 // `सर्वम् इत्यस्य गणना` reads as counting the word "everything";
                 // COUNT(*) counts rows (expert review F5).
                 if matches!(**expr, Expression::Wildcard) && pronoun_token.is_some() {
-                    self.warnings.push("Grammar Warning: COUNT(*) counts rows; write `पङ्क्तीनाम् गणना`, not `सर्वम् इत्यस्य गणना`".to_string());
+                    self.warnings.push("Grammar error: what is counted is rows: write `पङ्क्तीनाम् गणना`, not `सर्वम् इत्यस्य गणना`".to_string());
                 }
                 // A sum or an average is of numbers: SUM over text was 0 on
                 // SQLite and an error on PostgreSQL.
@@ -1678,7 +1697,7 @@ impl<'a> Validator<'a> {
                     };
                     if let Some(kind) = kind {
                         let word = if matches!(func, crate::ast::AggFunc::Sum) { "योगः" } else { "माध्यम्" };
-                        self.warnings.push(format!("Grammar Warning: `{}` is of numbers, and this column holds {}; SQLite would read it as 0 and PostgreSQL refuses it", word, kind));
+                        self.warnings.push(format!("Grammar error: `{}` is of numbers, and this column holds {}; SQLite would read it as 0 and PostgreSQL refuses it", word, kind));
                     }
                 }
                 self.visit_expression(expr);
@@ -1690,49 +1709,33 @@ impl<'a> Validator<'a> {
                     let word_vachana = if Self::is_genitive_plural(expr) { Vachana::Bahu } else { vachana };
                     if let Some(d_id) = distinct_token {
                         let d_text = &d_id.text;
-                        let ok = match gender {
-                            Linga::Masculine => match word_vachana {
-                                Vachana::Eka => d_text == "विशिष्टस्य",
-                                Vachana::Dvi => d_text == "विशिष्टयोः",
-                                Vachana::Bahu => d_text == "विशिष्टानाम्",
-                            },
-                            Linga::Feminine => match word_vachana {
-                                Vachana::Eka => d_text == "विशिष्टायाः",
-                                Vachana::Dvi => d_text == "विशिष्टयोः",
-                                Vachana::Bahu => d_text == "विशिष्टानाम्",
-                            },
-                            Linga::Neuter => match word_vachana {
-                                Vachana::Eka => d_text == "विशिष्टस्य",
-                                Vachana::Dvi => d_text == "विशिष्टयोः",
-                                Vachana::Bahu => d_text == "विशिष्टानाम्",
-                            },
+                        let expected = match (gender, word_vachana) {
+                            (_, Vachana::Dvi) => "विशिष्टयोः",
+                            (_, Vachana::Bahu) => "विशिष्टानाम्",
+                            (Linga::Feminine, Vachana::Eka) => "विशिष्टायाः",
+                            (_, Vachana::Eka) => "विशिष्टस्य",
                         };
-                        if !ok {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Distinct modifier gender/number mismatch. Column has gender {:?} and number {:?}, but you used '{}'",
-                                gender, word_vachana, d_text
-                            ));
+                        if d_text != expected {
+                            self.warnings.push(Diagnostic::AdjectiveAgreement {
+                                adjective: d_text.clone(),
+                                gender,
+                                vachana: word_vachana,
+                                expected: Some(expected.to_string()),
+                                location: Location::tokens(d_id.span),
+                            }.labelled());
                         }
                     }
                     if let Some(p_id) = pronoun_token {
                         let p_text = &p_id.text;
-                        let ok = match gender {
-                            Linga::Masculine | Linga::Neuter => match vachana {
-                                Vachana::Eka => p_text == "इत्यस्य",
-                                Vachana::Dvi => p_text == "इत्यनयोः",
-                                Vachana::Bahu => p_text == "इत्येषाम्",
-                            },
-                            Linga::Feminine => match vachana {
-                                Vachana::Eka => p_text == "इत्यस्याः",
-                                Vachana::Dvi => p_text == "इत्यनयोः",
-                                Vachana::Bahu => p_text == "इत्यासाम्",
-                            },
-                        };
-                        if !ok {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Genitive pronoun gender/number mismatch. Column has gender {:?} and number {:?}, but you used pronoun '{}'",
-                                gender, vachana, p_text
-                            ));
+                        let expected = Self::genitive_pronoun(gender, vachana);
+                        if p_text != expected {
+                            self.warnings.push(Diagnostic::PronounAgreement {
+                                pronoun: p_text.clone(),
+                                gender,
+                                vachana,
+                                expected: Some(expected.to_string()),
+                                location: Location::tokens(p_id.span),
+                            }.labelled());
                         }
                     }
                 }
@@ -1765,12 +1768,13 @@ impl<'a> Validator<'a> {
                             .and_then(|mut m| m.decline_with_gender(&table_info.pratipadika, actual_gender, vachana))
                             .ok()
                             .and_then(|t| t.forms.get(&Vibhakti::Shashthi).cloned());
-                        let ok = genitive.map_or(true, |g| g == *table_name);
-                        if !ok {
-                            self.warnings.push(format!(
-                                "Grammar Warning: Genitive table modifier gender/number mismatch. Table '{}' has actual gender {:?}, but you used '{}'",
-                                table_pratipadika, actual_gender, table_name
-                            ));
+                        if let Some(expected) = genitive.filter(|g| g != table_name) {
+                            self.warnings.push(Diagnostic::QualifierNotGenitive {
+                                word: table_name.clone(),
+                                stem: table_info.pratipadika.clone(),
+                                expected,
+                                location: Location::tokens(obj_id.span),
+                            }.labelled());
                         }
                     }
                 }
@@ -1785,13 +1789,6 @@ impl<'a> Validator<'a> {
         }
     }
 
-}
-
-/// "feminine singular", for a message.
-fn gender_number(gender: Linga, vachana: Vachana) -> String {
-    let g = match gender { Linga::Masculine => "masculine", Linga::Feminine => "feminine", Linga::Neuter => "neuter" };
-    let v = match vachana { Vachana::Eka => "singular", Vachana::Dvi => "dual", Vachana::Bahu => "plural" };
-    format!("{} {}", g, v)
 }
 
 /// The form of a comparison adjective's family (सम, अधिक, न्यून, रिक्त,
@@ -2001,7 +1998,7 @@ mod tests {
         let diags = validator.validate(&ast_invalid_p).unwrap();
         assert!(diags.is_empty(), "Expected no diagnostics, but got: {:?}", diags);
         assert_eq!(validator.warnings.len(), 1, "{:?}", validator.warnings);
-        assert!(validator.warnings[0].contains("Pronoun Gender Mismatch"));
+        assert!(validator.warnings[0].contains("must agree with the column"), "{:?}", validator.warnings);
 
         // 3. Invalid Adjective check: (क्रमाङ्कः ५ इत्यनेन समा अस्ति) - mismatch adjective
         let invalid_adj = Some(Identifier {
@@ -2050,7 +2047,7 @@ mod tests {
         let diags = validator.validate(&ast_invalid_adj).unwrap();
         assert!(diags.is_empty(), "Expected no diagnostics, but got: {:?}", diags);
         assert_eq!(validator.warnings.len(), 1, "{:?}", validator.warnings);
-        assert!(validator.warnings[0].contains("Adjective Gender Mismatch"));
+        assert!(validator.warnings[0].contains("must agree with the column"), "{:?}", validator.warnings);
     }
 
     #[test]
@@ -2088,7 +2085,7 @@ mod tests {
         // A table read in the singular is refused, with its plural (internal
         // issue 0011).
         let error = validator.validate(&invalid_source_ast).unwrap_err().to_string();
-        assert!(error.contains("`विभागः` is the singular of `विभाग`"), "{}", error);
+        assert!(error.contains("`विभागः` is the singular nominative [एकवचनम्, प्रथमा विभक्तिः] of `विभाग`"), "{}", error);
         assert!(error.contains("write `विभागेभ्यः`"), "{}", error);
         // A plural in the wrong case is still told the ablative plural.
         let mut validator = Validator::new(&schema);
@@ -2098,7 +2095,7 @@ mod tests {
             dql.source.table.vibhakti_form = VibhaktiForm::new(Vibhakti::Prathama, Vachana::Bahu);
         }
         validator.validate(&nominative_plural).unwrap();
-        assert!(validator.warnings.iter().any(|w| w.contains("FROM source table must be in the Ablative Plural form")));
+        assert!(validator.warnings.iter().any(|w| w.contains("is the table read from, so it is the plural ablative [बहुवचनम्, पञ्चमी विभक्तिः]")));
 
         // 2. Test Subject-Verb Agreement check
         let mut validator = Validator::new(&schema);
@@ -2143,7 +2140,7 @@ mod tests {
             }),
         }));
         validator.validate(&invalid_verb_ast).unwrap();
-        assert!(validator.warnings.iter().any(|w| w.contains("Subject-Verb Agreement Mismatch")));
+        assert!(validator.warnings.iter().any(|w| w.contains("selected: the verb is the")), "{:?}", validator.warnings);
 
         // 3. Test Qualified Field Access Table Gender Mismatch
         let mut validator = Validator::new(&schema);
@@ -2193,7 +2190,7 @@ mod tests {
             }),
         }));
         validator.validate(&field_access_ast).unwrap();
-        assert!(validator.warnings.iter().any(|w| w.contains("Genitive table modifier gender/number mismatch")));
+        assert!(validator.warnings.iter().any(|w| w.contains("names whose column follows, so it is the genitive of")));
     }
 
     #[test]
@@ -2342,7 +2339,7 @@ mod tests {
         validator.validate(&set_op_ast).unwrap();
 
         println!("SetOp Warnings: {:#?}", validator.warnings);
-        assert!(validator.warnings.iter().any(|w| w.contains("Set operation column gender mismatch")));
-        assert!(validator.warnings.iter().any(|w| w.contains("Set operation arity mismatch")));
+        assert!(validator.warnings.iter().any(|w| w.contains("a combined column has one gender")));
+        assert!(validator.warnings.iter().any(|w| w.contains("select as many columns as each other")));
     }
 }

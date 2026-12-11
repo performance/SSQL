@@ -383,11 +383,12 @@ impl<'a> AstTransformer<'a> {
                             if let Some(val) = found {
                                 ordered_args.push(val);
                             } else {
-                                anyhow::bail!(
-                                    "Missing named argument '{}' in call to UDF '{}'",
-                                    expected_stem,
-                                    name
-                                );
+                                return Err(crate::diagnostics::Diagnostic::MissingNamedArgument {
+                                    function: name.clone(),
+                                    parameter: expected_stem.to_string(),
+                                    location: None,
+                                }
+                                .into());
                             }
                         }
                         *args = ordered_args;

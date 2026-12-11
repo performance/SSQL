@@ -32,6 +32,7 @@ pub mod annotator;
 pub mod ast;
 pub mod codegen;       // Dialect-specific SQL adaptors
 pub mod compiler;      // Compiler pipeline orchestration
+pub mod diagnostics;
 pub mod error;
 pub mod lexer;
 pub mod morphology;

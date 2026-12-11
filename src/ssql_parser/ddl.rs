@@ -214,7 +214,7 @@ pub(crate) fn parse_create_statement<'a>(
         .then(
             any().try_map(|tok, span: SimpleSpan| match tok {
                 Token::StringLit(s) => Ok(s),
-                _ => Err(Rich::custom(span, "expected a quoted string for Function `आख्या`")),
+                _ => Err(Rich::custom(span, "expected a quoted name for the function's `आख्या`")),
             })
             .then_ignore(just(Token::Iti))
             .then_ignore(just(Token::Aakhya))
@@ -255,7 +255,7 @@ pub(crate) fn parse_create_statement<'a>(
         .then(
             any().try_map(|tok, span: SimpleSpan| match tok {
                 Token::StringLit(s) => Ok(s),
-                _ => Err(Rich::custom(span, "expected a quoted string for Table `आख्या`")),
+                _ => Err(Rich::custom(span, "expected a quoted name for the table's `आख्या`")),
             })
             .or_not()
         )
@@ -302,7 +302,7 @@ pub(crate) fn parse_create_statement<'a>(
         .then(
             any().try_map(|tok, span: SimpleSpan| match tok {
                 Token::StringLit(s) => Ok(s),
-                _ => Err(Rich::custom(span, "expected a quoted string for View `आख्या`")),
+                _ => Err(Rich::custom(span, "expected a quoted name for the view's `आख्या`")),
             })
             .or_not()
         )

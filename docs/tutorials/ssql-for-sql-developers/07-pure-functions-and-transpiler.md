@@ -49,7 +49,7 @@ At the call site the arguments are supplied with `प्रदाय` ("having s
   SELECT title, price FROM books WHERE price > 25 ORDER BY price DESC LIMIT 10;
   ```
 - **Canonical Formatter (`--fmt`):** Formats `.सं` files in place with canonical DDL, UDF, and DQL indentation (`ssql_compiler --fmt query.सं`).
-- **Linguistic Purity Linter (`--lint`):** Flags ASCII numerals (`LINT-001`), legacy parentheses (`LINT-002`) and a missing daṇḍa `।` (`LINT-004`). It also notes, without failing, each word written with an anusvāra where the standard spelling has `म्` or a class nasal (`LINT-003`). The compiler reads both spellings the same.
+- **Style Linter (`--lint`):** Notes, without failing, each word written with an anusvāra where the standard spelling has `म्` or a class nasal (`LINT-003`). The compiler reads both spellings the same. ASCII numerals, parentheses and a missing daṇḍa `।` are compile errors, which the compiler reports with their place.
 
 ## Next Steps
 

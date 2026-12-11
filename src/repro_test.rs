@@ -401,7 +401,8 @@ use crate::types::Vachana;
         // A table is read in the plural (internal issue 0011): the singular
         // `पुस्तकात्` is refused with the plural to write.
         let error = validator.validate(&ast).unwrap_err().to_string();
-        assert!(error.contains("`पुस्तकात्` is the singular of `पुस्तक`"), "{}", error);
+        // The validator places the word by its tokens; the compiler turns them into a byte offset.
+        assert!(error.starts_with("Grammar error: `पुस्तकात्` at 12..13 is the singular ablative [एकवचनम्, पञ्चमी विभक्तिः] of `पुस्तक`"), "{}", error);
         assert!(error.contains("write `पुस्तकेभ्यः`"), "{}", error);
     }
 
@@ -1303,8 +1304,8 @@ use crate::types::Vachana;
             .expect_err("2-param UDF with singular दीयते should fail strict validation");
         let msg = err.to_string();
         assert!(
-            msg.contains("UDF parameter verb number mismatch"),
-            "expected UDF parameter verb number mismatch warning, got: {}",
+            msg.contains("is given 2 parameters, so its verb is the dual [द्विवचनम्] `दीयेते`, not `दीयते`"),
+            "expected the parameter verb's number, got: {}",
             msg
         );
     }
@@ -1441,10 +1442,9 @@ use crate::types::Vachana;
         let impure = "पुस्तकेभ्यः (मूल्यं 20 इत्यस्मात् अधिकम् अस्ति) इति नियमेन शीर्षकम् आह्रियताम्";
         let diags = crate::linter::lint_ssql_source(impure);
         let codes: Vec<&str> = diags.iter().map(|d| d.code).collect();
-        assert!(codes.contains(&"LINT-001"), "Expected LINT-001 (ascii-numerals), got: {:?}", diags);
-        assert!(codes.contains(&"LINT-002"), "Expected LINT-002 (legacy-parentheses), got: {:?}", diags);
-        assert!(codes.contains(&"LINT-003"), "Expected LINT-003 (anusvara-halanta), got: {:?}", diags);
-        assert!(codes.contains(&"LINT-004"), "Expected LINT-004 (missing-purnadanda), got: {:?}", diags);
+        // ASCII digits, parentheses and a missing `।` are compile errors,
+        // which the linter does not repeat (internal issue 0013, G2).
+        assert_eq!(codes, ["LINT-003"], "Expected only LINT-003 (standard spelling), got: {:?}", diags);
 
         let clean = "पुस्तकेभ्यः यत् मूल्यम् २० इत्यस्मात् अधिकम् अस्ति इति इति नियमेन शीर्षकम् आह्रियताम् ।";
         let clean_diags = crate::linter::lint_ssql_source(clean);
@@ -1494,7 +1494,7 @@ use crate::types::Vachana;
         assert!(declared_singular.contains("`उच्चसमीक्षासाराः … उच्चसमीक्षासार इति पुंलिङ्गम् बहुवचनम्`"), "{}", declared_singular);
 
         let read_singular = compile(&plural.replace("उत्तमसमीक्षाभ्यः पुस्तकसङ्ख्या", "उत्तमसमीक्षायाः पुस्तकसङ्ख्या"));
-        assert!(read_singular.contains("`उत्तमसमीक्षायाः` is the singular of `उत्तमसमीक्षा`"), "{}", read_singular);
+        assert!(read_singular.contains("is the singular ablative [एकवचनम्, पञ्चमी विभक्तिः] of `उत्तमसमीक्षा`"), "{}", read_singular);
         assert!(read_singular.contains("write `उत्तमसमीक्षाभ्यः`"), "{}", read_singular);
     }
 

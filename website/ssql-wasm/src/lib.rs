@@ -117,6 +117,10 @@ pub struct CompileResponse {
     /// The same shape as `parameters`: each value's SQL type from the schema
     /// (`"integer"`, `"text"`, …), or `null` when nothing gives it one.
     pub parameter_types: Vec<Vec<Option<String>>>,
+    /// Whether a statement changes or removes every row of its table, as
+    /// `सर्वत्र` and `सर्वम् … निष्कास्यताम्` say explicitly. Not a finding:
+    /// the playground asks before it runs such a statement.
+    pub changes_every_row: bool,
 }
 
 #[derive(Serialize)]
@@ -126,12 +130,14 @@ pub struct TranspileResponse {
     pub error: Option<String>,
 }
 
-/// Whether a statement is an UPDATE of every row (`<table> सर्वत्र …`), the
-/// explicit form the grammar requires in place of a filter.
-fn has_unfiltered_update_in_lexer_tokens(tokens: &[LexerToken]) -> bool {
+/// Whether a statement changes or removes every row of its table: an UPDATE
+/// says so with `सर्वत्र` in place of a filter, and a DELETE with no filter
+/// (`… इति नियमेन`) is the explicit `<table> सर्वम् निष्कास्यताम्`.
+fn changes_every_row(tokens: &[LexerToken]) -> bool {
     tokens.split(|t| t.text == "।").any(|stmt| {
-        stmt.iter().any(|t| matches!(t.text.as_str(), "परिवर्त्यताम्" | "परिवर्त्येताम्" | "परिवर्त्यन्ताम्"))
-            && stmt.iter().any(|t| t.text == "सर्वत्र")
+        let has = |w: &str| stmt.iter().any(|t| t.text == w);
+        let update = stmt.iter().any(|t| matches!(t.text.as_str(), "परिवर्त्यताम्" | "परिवर्त्येताम्" | "परिवर्त्यन्ताम्"));
+        (update && has("सर्वत्र")) || (has("निष्कास्यताम्") && !has("नियमेन"))
     })
 }
 
@@ -364,135 +370,16 @@ fn build_error_diagnostic(
     }
 }
 
-fn suggest_gender_adjective(msg: &str) -> Option<String> {
-    let target_gender = if msg.contains("gender Neuter")
-        || msg.contains("Gender::Neuter")
-        || msg.contains("नपुंसकलिङ्गम्")
-    {
-        Some(("नपुंसकलिङ्गम् (Neuter)", "म्", "इत्यनेन"))
-    } else if msg.contains("gender Feminine")
-        || msg.contains("Gender::Feminine")
-        || msg.contains("स्त्रीलिङ्गम्")
-    {
-        Some(("स्त्रीलिङ्गम् (Feminine)", "ा", "इत्यनया"))
-    } else if msg.contains("gender Masculine")
-        || msg.contains("Gender::Masculine")
-        || msg.contains("पुंलिङ्गम्")
-    {
-        Some(("पुंलिङ्गम् (Masculine)", "ः", "इत्यनेन"))
-    } else {
-        None
-    }?;
-
-    let quoted = extract_quoted_tokens(msg);
-    let adj_surface = quoted.first().map(|s| s.as_str()).unwrap_or("");
-    let col_name = quoted.get(1).map(|s| s.as_str()).unwrap_or("the column");
-
-    let stems = [
-        ("अधिक", ("अधिकः", "अधिका", "अधिकम्")),
-        ("न्यून", ("न्यूनः", "न्यूना", "न्यूनम्")),
-        ("सम", ("समः", "समा", "समम्")),
-        ("तुल्य", ("तुल्यः", "तुल्या", "तुल्यम्")),
-        ("भिन्न", ("भिन्नः", "भिन्ना", "भिन्नम्")),
-        ("रिक्त", ("रिक्तः", "रिक्ता", "रिक्तम्")),
-    ];
-
-    for (stem, (m_form, f_form, n_form)) in stems {
-        if adj_surface.starts_with(stem) {
-            let correct_form = match target_gender.1 {
-                "म्" => n_form,
-                "ा" => f_form,
-                _ => m_form,
-            };
-            if stem == "सम" || stem == "तुल्य" {
-                return Some(format!(
-                    "Use '{} {}' ({}) instead of '{}' to agree in gender with {}.",
-                    target_gender.2, correct_form, target_gender.0, adj_surface, col_name
-                ));
-            }
-            return Some(format!(
-                "Use '{}' ({}) instead of '{}' to agree in gender with {}.",
-                correct_form, target_gender.0, adj_surface, col_name
-            ));
-        }
-    }
-
-    Some(format!(
-        "Inflect the comparison adjective in {} to match {}.",
-        target_gender.0, col_name
-    ))
-}
-
-fn suggest_available_tables(schema: &Schema) -> Option<String> {
-    let tables_summary = summarize_schema(schema);
-    if tables_summary.is_empty() {
-        return None;
-    }
-    let parts: Vec<String> = tables_summary
-        .into_iter()
-        .take(6)
-        .map(|t| format!("{} (FROM: {} [{}])", t.prathama_bahu, t.panchami_bahu, t.sql_name))
-        .collect();
-    if parts.is_empty() {
-        None
-    } else {
-        Some(format!("Valid tables in active schema — {}", parts.join(" • ")))
-    }
-}
-
-fn suggest_available_columns(msg: &str, schema: &Schema) -> Option<String> {
-    let tables_summary = summarize_schema(schema);
-    if tables_summary.is_empty() {
-        return None;
-    }
-
-    // Check if specific table names are mentioned in brackets: "table(s) [\"books\"]"
-    let mut matched_tables = Vec::new();
-    for t in &tables_summary {
-        if msg.contains(&format!("\"{}\"", t.sql_name))
-            || msg.contains(&format!("'{}'", t.sql_name))
-            || msg.contains(&t.sanskrit_stem)
-        {
-            matched_tables.push(t);
-        }
-    }
-    if matched_tables.is_empty() {
-        matched_tables = tables_summary.iter().collect();
-    }
-
-    let mut parts = Vec::new();
-    for t in matched_tables.into_iter().take(3) {
-        let cols: Vec<String> = t
-            .columns
-            .iter()
-            .map(|c| format!("{} ({})", c.prathama_eka, c.sql_name))
-            .collect();
-        if !cols.is_empty() {
-            parts.push(format!(
-                "{} [{}]: {}",
-                t.prathama_bahu,
-                t.sql_name,
-                cols.join(", ")
-            ));
-        }
-    }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(format!("Valid columns — {}", parts.join(" • ")))
-    }
-}
-
 /// Present a compiler message for the editor: the wording is the core
-/// compiler's; only byte offsets become the line/column the user sees.
+/// compiler's, the same as the CLI's; only byte offsets become the line and
+/// column the user sees.
 fn humanize_error_message(
     raw_msg: &str,
     source: &str,
-    tokens: &[LexerToken],
-    schema: &Schema,
+    _tokens: &[LexerToken],
+    _schema: &Schema,
 ) -> (String, Option<String>) {
-    let (msg, suggestion) = humanize_error_message_inner(raw_msg, source, tokens, schema);
-    (byte_offsets_to_line_col(&msg, source), suggestion)
+    (byte_offsets_to_line_col(raw_msg, source), None)
 }
 
 /// Replace every "byte offset N" with "line L, col C" for `source`.
@@ -520,233 +407,6 @@ fn byte_offsets_to_line_col(msg: &str, source: &str) -> String {
     out
 }
 
-fn humanize_error_message_inner(
-    raw_msg: &str,
-    source: &str,
-    tokens: &[LexerToken],
-    schema: &Schema,
-) -> (String, Option<String>) {
-    // 1. Lexer Errors
-    let is_lexer_error = raw_msg.starts_with("Lexer Error:")
-        || raw_msg.starts_with("Lexer failed:")
-        || raw_msg.starts_with("Schema lexer error:");
-    let is_known_lexer_shape = raw_msg.contains("Unterminated string literal")
-        || raw_msg.contains("ASCII numeral")
-        || raw_msg.contains("Unexpected character");
-    if is_lexer_error && is_known_lexer_shape {
-        if let Some(byte_pos) = parse_number_after(raw_msg, "at byte offset ")
-            .or_else(|| parse_number_after(raw_msg, "at byte "))
-            .or_else(|| parse_number_after(raw_msg, "at position "))
-        {
-            let (line, col) = offset_to_line_col_1based(source, byte_pos);
-            let ch = source[byte_pos.min(source.len())..]
-                .chars()
-                .next()
-                .unwrap_or('?');
-            if raw_msg.contains("Unterminated string literal") {
-                return (
-                    format!(
-                        "Lexer Error (line {}, col {}): Unterminated string literal starting at character {}.",
-                        line, col, col
-                    ),
-                    Some("Close the string literal with a matching double quote (\"...\").".to_string()),
-                );
-            }
-            if raw_msg.contains("ASCII numeral") {
-                let quoted = extract_quoted_tokens(raw_msg);
-                let ascii_num = quoted.first().map(|s| s.as_str()).unwrap_or("0");
-                let deva_num = quoted.get(1).map(|s| s.as_str()).unwrap_or("०");
-                return (
-                    format!(
-                        "Lexer Error (line {}, col {}): ASCII numeral '{}' is not allowed in SSQL; use Devanagari numeral '{}'.",
-                        line, col, ascii_num, deva_num
-                    ),
-                    Some(format!("Replace '{}' with Devanagari '{}'.", ascii_num, deva_num)),
-                );
-            }
-            let clean = format!(
-                "Lexer Error (line {}, col {}): unexpected character '{}'.",
-                line, col, ch
-            );
-            let suggestion = if ch == '(' || ch == ')' {
-                Some(
-                    "SSQL is 100% parenthesis-free; use 'यत् ... इति' for grouping instead of parentheses."
-                        .to_string(),
-                )
-            } else if ch == ';' {
-                Some(
-                    "Use pūrṇadaṇḍa '।' instead of ';' to terminate SSQL statements.".to_string(),
-                )
-            } else if ch == ',' {
-                Some(
-                    "Use distributive 'च' instead of ',' to conjoin items in SSQL.".to_string(),
-                )
-            } else {
-                Some(
-                    "Remove the unsupported character or wrap text literals in double quotes (\"...\")."
-                        .to_string(),
-                )
-            };
-            return (clean, suggestion);
-        }
-    }
-
-    // 2. Parser Errors (`ExpectedFound { ... } at span S..E`)
-    if raw_msg.contains("ExpectedFound") || raw_msg.starts_with("Parse Error:") || raw_msg.starts_with("Schema parse error:") {
-        let span_opt =
-            parse_span_after(raw_msg, "at span ").or_else(|| parse_span_after(raw_msg, "at "));
-        if raw_msg.contains("found: None") {
-            if let Some(last_tok) = tokens.last() {
-                let (line, col) = offset_to_line_col_1based(source, last_tok.position);
-                let t = last_tok.text.as_str();
-                let is_verb = t.ends_with("ताम्")
-                    || t.ends_with("न्ताम्")
-                    || t.ends_with("येताम्")
-                    || matches!(t, "रच्यताम्" | "निवेश्यताम्" | "परिवर्त्यताम्" | "निष्कास्यताम्" | "अभिधीयताम्");
-                if is_verb {
-                    return (
-                        format!(
-                            "Syntax Error (line {}, col {}): missing closing pūrṇadaṇḍa '।' after verb '{}'.",
-                            line, col, t
-                        ),
-                        Some(format!("Append ' ।' after '{}' to complete the statement.", t)),
-                    );
-                }
-                return (
-                    format!(
-                        "Incomplete SSQL statement after '{}' (line {}, col {}): expected projected columns, clause marker ('इति नियमेन', 'इति क्रमेण', 'इति समूहेन'), or action verb followed by '।'.",
-                        t, line, col
-                    ),
-                    Some(
-                        "Finish projecting columns with 'च' and end with a Karmaṇi Loṭ verb ('आह्रियताम् ।' for 1 column, 'आह्रियेताम् ।' for 2, 'आह्रियन्ताम् ।' for 3+)."
-                            .to_string(),
-                    ),
-                );
-            }
-            return (
-                "Incomplete SSQL statement: expected a table source and action verb.".to_string(),
-                Some("Start with a table source in पञ्चमी बहुवचनम् (e.g., 'पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।').".to_string()),
-            );
-        }
-
-        if let Some((start_idx, _)) = span_opt {
-            if let Some(tok) = tokens.get(start_idx.min(tokens.len().saturating_sub(1))) {
-                let (line, col) = offset_to_line_col_1based(source, tok.position);
-                return (
-                    format!(
-                        "Syntax Error near '{}' (line {}, col {}): unexpected token in SSQL clause.",
-                        tok.text, line, col
-                    ),
-                    Some(format!(
-                        "Check the case inflection (विभक्तिः) or clause marker ('इति नियमेन', 'इति मेलनेन', 'इति क्रमेण', 'च') before '{}'.",
-                        tok.text
-                    )),
-                );
-            }
-        }
-        return (
-            "Syntax Error: unexpected token sequence in SSQL statement.".to_string(),
-            Some("Verify that clauses end with their 'इति ...' marker and the statement ends with a verb and '।'.".to_string()),
-        );
-    }
-
-    // 3. Grammar Concordance / Validator Errors
-    if raw_msg.contains("Grammar error:")
-        || raw_msg.contains("Grammar Validation Error:")
-        || raw_msg.contains("Grammar Warning:")
-        || raw_msg.contains("Validation Error:")
-    {
-        let mut clean = raw_msg
-            .replace(
-                "Grammar Validation Error: Grammar Warning: ",
-                "Grammar Concordance Error: ",
-            )
-            .replace("Grammar Validation Error: ", "Grammar Concordance Error: ")
-            .replace("Grammar error: ", "Grammar Concordance Error: ")
-            .replace("Validation Error: Grammar Error: ", "Grammar Concordance Error: ")
-            .replace("Gender::Neuter", "नपुंसकलिङ्गम् (Neuter)")
-            .replace("Gender::Masculine", "पुंलिङ्गम् (Masculine)")
-            .replace("Gender::Feminine", "स्त्रीलिङ्गम् (Feminine)")
-            .replace("Number::Singular", "एकवचनम् (Singular)")
-            .replace("Number::Dual", "द्विवचनम् (Dual)")
-            .replace("Number::Plural", "बहुवचनम् (Plural)")
-            .replace("(requires Eka)", "(requires एकवचनम् / Singular)")
-            .replace("(requires Dvi)", "(requires द्विवचनम् / Dual)")
-            .replace("(requires Bahu)", "(requires बहुवचनम् / Plural)");
-
-        let suggestion = if raw_msg.contains("Adjective Gender Mismatch")
-            || raw_msg.contains("does not match the gender of column")
-        {
-            suggest_gender_adjective(raw_msg)
-        } else if raw_msg.contains("Pronoun Gender Mismatch") {
-            if raw_msg.contains("gender Feminine") {
-                Some("Use the feminine pronoun 'इत्यनया' (or 'इत्यस्याः' for > / <) to agree with the feminine column.".to_string())
-            } else {
-                Some("Use 'इत्यनेन' (for =) or 'इत्यस्मात्' (for > / <) to agree with the masculine/neuter column.".to_string())
-            }
-        } else if raw_msg.contains("requires Eka") || raw_msg.contains("requires Number::Singular") {
-            Some("Use the singular verb 'आह्रियताम्' (एकवचनम्) when projecting 1 column.".to_string())
-        } else if raw_msg.contains("requires Dvi") || raw_msg.contains("requires Number::Dual") {
-            Some("Use the dual verb 'आह्रियेताम्' (द्विवचनम्) when projecting 2 columns.".to_string())
-        } else if raw_msg.contains("requires Bahu") || raw_msg.contains("requires Number::Plural") {
-            Some("Use the plural verb 'आह्रियन्ताम्' (बहुवचनम्) when projecting 3 or more columns.".to_string())
-        } else if raw_msg.contains("requires 'च'") {
-            Some("Place 'च' after every projected column before the final verb (e.g., 'शीर्षकम् च मूल्यम् च आह्रियेताम् ।').".to_string())
-        } else {
-            None
-        };
-
-        if let Some(ref sug) = suggestion {
-            if !clean.contains("Suggestion:") {
-                clean = format!("{} — {}", clean, sug);
-            }
-        }
-        return (clean, suggestion);
-    }
-
-    // 4. Schema / Table / Column Resolution Errors
-    if raw_msg.contains("Cannot resolve table")
-        || raw_msg.contains("not found in schema")
-        || raw_msg.contains("is not defined in the schema")
-        || (raw_msg.contains("Table '") && raw_msg.contains("schema"))
-    {
-        let mut clean = raw_msg
-            .replace("AST Transform Error: Schema Error: ", "Schema Resolution Error: ")
-            .replace("AST Transform Error: ", "Schema Resolution Error: ")
-            .replace("Codegen Error: ", "Schema Resolution Error: ");
-        let suggestion = suggest_available_tables(schema);
-        if let Some(ref sug) = suggestion {
-            clean = format!("{} ({})", clean, sug);
-        }
-        return (clean, suggestion);
-    }
-
-    if raw_msg.contains("is not defined in table")
-        || raw_msg.contains("Cannot resolve column")
-        || raw_msg.contains("does not exist in table")
-        || raw_msg.contains("AST Transform Error:")
-    {
-        let mut clean = raw_msg
-            .replace("AST Transform Error: Schema Error: ", "Schema Resolution Error: ")
-            .replace("AST Transform Error: ", "Schema Resolution Error: ")
-            .replace("Codegen Error: ", "Schema Resolution Error: ");
-        let suggestion = if raw_msg.contains("is not defined in table")
-            || raw_msg.contains("Cannot resolve column")
-            || raw_msg.contains("does not exist in table")
-        {
-            suggest_available_columns(raw_msg, schema)
-        } else {
-            None
-        };
-        if let Some(ref sug) = suggestion {
-            clean = format!("{} ({})", clean, sug);
-        }
-        return (clean, suggestion);
-    }
-
-    (raw_msg.to_string(), None)
-}
-
 fn build_lint_diagnostics(target: &str, source: &str, lint_items: &[LintItem]) -> Vec<StructuredDiagnostic> {
     let lines: Vec<&str> = source.lines().collect();
     let mut out = Vec::with_capacity(lint_items.len());
@@ -755,41 +415,6 @@ fn build_lint_diagnostics(target: &str, source: &str, lint_items: &[LintItem]) -
         let line_str = lines.get(line_idx).copied().unwrap_or("");
         let mut start_col = 1usize;
         let mut end_col = line_str.chars().map(|c| c.len_utf16()).sum::<usize>().max(1) + 1;
-
-        if item.code == "LINT-001" || item.code == "SSQL-L001" {
-            // Find first ASCII digit run on this line
-            let mut col = 1usize;
-            let mut run_start = None;
-            let mut run_end = 1usize;
-            for ch in line_str.chars() {
-                let w = ch.len_utf16();
-                if ch.is_ascii_digit() {
-                    if run_start.is_none() {
-                        run_start = Some(col);
-                    }
-                    run_end = col + w;
-                } else if run_start.is_some() {
-                    break;
-                }
-                col += w;
-            }
-            if let Some(s) = run_start {
-                start_col = s;
-                end_col = run_end;
-            }
-        } else if item.code == "LINT-002" {
-            if let Some(byte_idx) = line_str.find(['(', ')']) {
-                let prefix_utf16: usize = line_str[..byte_idx].chars().map(|c| c.len_utf16()).sum();
-                start_col = prefix_utf16 + 1;
-                end_col = start_col + 1;
-            }
-        } else if item.code == "SSQL-L003" {
-            if let Some(byte_idx) = line_str.find(';') {
-                let prefix_utf16: usize = line_str[..byte_idx].chars().map(|c| c.len_utf16()).sum();
-                start_col = prefix_utf16 + 1;
-                end_col = start_col + 1;
-            }
-        }
 
         let mut line = item.line.max(1);
         if let Some((start, end)) = item.span {
@@ -1285,6 +910,7 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 tables: Vec::new(),
                 parameters: Vec::new(),
                 parameter_types: Vec::new(),
+                changes_every_row: false,
             };
             return serde_json::to_string(&resp).unwrap_or_default();
         }
@@ -1313,6 +939,7 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 tokens: Vec::new(),
                 tables: Vec::new(),
                 parameters: Vec::new(),
+                changes_every_row: false,
                 parameter_types: Vec::new(),
             };
             return serde_json::to_string(&resp).unwrap_or_default();
@@ -1334,19 +961,6 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
 
     match result {
         Ok(sql) => {
-            if has_unfiltered_update_in_lexer_tokens(&lexer_tokens) {
-                let item = LintItem {
-                    code: "SSQL-LINT-DML".to_string(),
-                    line: 1,
-                    message: "This UPDATE changes every row in the table ('सर्वत्र', everywhere).".to_string(),
-                    suggestion: "Replace 'सर्वत्र' with an 'इति नियमेन' filter to change only some rows.".to_string(),
-                    severity: "warning".to_string(),
-                    span: None,
-                };
-                let extra = build_lint_diagnostics("query", source, std::slice::from_ref(&item));
-                lint_warnings.push(item);
-                diagnostics.extend(extra);
-            }
             let resp = CompileResponse {
                 ok: true,
                 sql,
@@ -1358,6 +972,7 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 parameters: compiler.statement_parameters.iter()
                     .map(|statement| statement.iter().map(|p| p.name.clone()).collect())
                     .collect(),
+                changes_every_row: changes_every_row(&lexer_tokens),
                 parameter_types: compiler.statement_parameters.iter()
                     .map(|statement| statement.iter().map(|p| p.sql_type.clone()).collect())
                     .collect(),
@@ -1366,13 +981,21 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
         }
         Err(e) => {
             let msg = format!("{:#}", e);
-            let code = if msg.contains("Lexer") {
+            // A source the lexer cannot read keeps the lexer's code; the
+            // message itself says only "Syntax error".
+            let code = if tokenize(source).is_err() {
                 "SSQL-LEXER"
-            } else if msg.contains("Parse error") {
+            } else if msg.starts_with("Syntax error") {
                 "SSQL-PARSER"
             } else if msg.contains("Grammar error") || msg.contains("Grammar Validation Error") {
                 "SSQL-CONCORDANCE"
-            } else if msg.contains("Code generation failed") {
+            } else if msg.contains("Code generation failed")
+                // The kinds code generation found before they were named
+                // (internal issue 0013) keep its code.
+                || msg.starts_with("Name error")
+                || msg.starts_with("Schema error")
+                || msg.starts_with("Target database error")
+            {
                 "SSQL-CODEGEN"
             } else {
                 "SSQL-COMPILER"
@@ -1389,6 +1012,7 @@ pub fn compile_ssql_wasm(source: &str, schema_source: &str, dialect: &str) -> St
                 tokens: token_breakdowns,
                 tables: summarize_schema(&compiler.schema),
                 parameters: Vec::new(),
+                changes_every_row: false,
                 parameter_types: Vec::new(),
             };
             serde_json::to_string(&resp).unwrap_or_default()
@@ -1732,9 +1356,16 @@ mod tests {
         let formatted = format_ssql_wasm(udf_query);
         assert!(formatted.contains("करसहितमूल्यम् इति शुद्धम् कार्यम्"));
 
+        // The linter reports style only (internal issue 0013, G2): ASCII
+        // digits and a missing `।` are compile errors, not lint; a
+        // non-standard spelling is a note.
         let lint_json = lint_ssql_wasm("पुस्तकेभ्यः मूल्यम् 20 इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम्");
         let lint_arr: serde_json::Value = serde_json::from_str(&lint_json).unwrap();
-        assert!(lint_arr.as_array().unwrap().len() >= 2);
+        assert!(lint_arr.as_array().unwrap().is_empty(), "{}", lint_json);
+        let lint_json = lint_ssql_wasm("पुस्तकेभ्यः शीर्षकं आह्रियताम् ।"); // lexicon-allow
+        let lint_arr: serde_json::Value = serde_json::from_str(&lint_json).unwrap();
+        assert_eq!(lint_arr.as_array().unwrap().len(), 1, "{}", lint_json);
+        assert_eq!(lint_arr[0]["code"], "LINT-003");
     }
 
     #[test]
@@ -1815,7 +1446,7 @@ mod tests {
         let p_val: serde_json::Value = serde_json::from_str(&p_json).unwrap();
         let p_err = p_val["errors"][0].as_str().unwrap();
         assert!(!p_err.contains("ExpectedFound"), "Got raw parser error: {}", p_err);
-        assert!(p_err.contains("Incomplete statement"), "{}", p_err);
+        assert!(p_err.contains("the last statement does not end with `।`"), "{}", p_err);
 
         // 2. Gender mismatch -> suggests 'अधिकम्' and has no duplicate 'Grammar Validation Error: Grammar Warning:'
         let g_json = compile_ssql_wasm(
@@ -1828,11 +1459,13 @@ mod tests {
         assert!(!g_err.contains("Grammar Validation Error: Grammar Warning:"));
         assert!(g_err.contains("अधिकम्"), "Expected gender suggestion in: {}", g_err);
 
-        // 3. Unknown column -> lists valid columns of books
+        // 3. Unknown column -> the compiler's own message lists the table's
+        // columns (internal issue 0013), labelled a name error.
         let c_json = compile_ssql_wasm("पुस्तकेभ्यः अज्ञातम् आह्रियताम् ।", schema, "sqlite");
         let c_val: serde_json::Value = serde_json::from_str(&c_json).unwrap();
         let c_err = c_val["errors"][0].as_str().unwrap();
-        assert!(c_err.contains("शीर्षकम् (title)"), "Expected valid columns in: {}", c_err);
+        assert!(c_err.starts_with("Name error: `अज्ञातम्`"), "{}", c_err);
+        assert!(c_err.contains("its columns are") && c_err.contains("`शीर्षकम्`"), "Expected the table's columns in: {}", c_err);
 
         // 4. SQL -> SSQL with ORDER BY <alias>
         let rev_json = transpile_sql_to_ssql_wasm(
@@ -2008,7 +1641,7 @@ mod tests {
         // #13: The playground accepts exactly what the CLI accepts: a DELETE
         // with no subject or filter is not a sentence the grammar defines, so
         // it is rejected here too (no hidden `WHERE 1 = 1` injection).
-        // An unfiltered UPDATE compiles and carries the SSQL-LINT-DML warning.
+        // An UPDATE of every row compiles; the response marks it.
         let del_comp: serde_json::Value =
             serde_json::from_str(&compile_ssql_wasm("पुस्तकेभ्यः निष्कास्यताम् ।", schema, "sqlite"))
                 .unwrap();
@@ -2027,9 +1660,22 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(upd_comp["ok"], true, "UPDATE of every row failed: {}", upd_comp);
-        assert!(!upd_comp["lint_warnings"].as_array().unwrap().is_empty());
+        // Changing or removing every row is no finding (internal issue 0013,
+        // G3): the response says so, and the playground asks before running.
+        assert!(upd_comp["lint_warnings"].as_array().unwrap().is_empty(), "{}", upd_comp);
+        assert_eq!(upd_comp["changes_every_row"], true);
+        assert_eq!(del_all["changes_every_row"], true);
+        let filtered: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(
+            "पुस्तकेभ्यः मूल्यम् २० इत्यस्मात् अधिकम् अस्ति इति नियमेन निष्कास्यताम् ।",
+            schema,
+            "sqlite",
+        ))
+        .unwrap();
+        assert_eq!(filtered["ok"], true, "{}", filtered);
+        assert_eq!(filtered["changes_every_row"], false);
 
-        // #14: Unknown table lists valid tables in active schema
+        // #14: Unknown table lists the declared tables (the compiler's own
+        // list since 0013, in their nominative plural)
         let unk_tbl: serde_json::Value = serde_json::from_str(&compile_ssql_wasm(
             "अज्ञातेभ्यः शीर्षकम् आह्रियताम् ।",
             schema,
@@ -2039,8 +1685,8 @@ mod tests {
         assert_eq!(unk_tbl["ok"], false);
         let unk_err = unk_tbl["errors"][0].as_str().unwrap();
         assert!(
-            unk_err.contains("Valid tables in active schema") && unk_err.contains("पुस्तकेभ्यः"),
-            "Expected valid tables suggestion in: {}",
+            unk_err.contains("the declared tables are") && unk_err.contains("`पुस्तकानि`"),
+            "Expected the declared tables in: {}",
             unk_err
         );
 

@@ -163,7 +163,7 @@ pub(crate) fn parse_source_clause<'a>(
                 span: Some((span.start(), span.end())),
             },
         }),
-        _ => Err(Rich::custom(span, "expected ablative or genitive (FROM table)")),
+        _ => Err(Rich::custom(span, "expected the table read from, in the ablative plural: `पुस्तकेभ्यः`")),
     });
 
     choice((derived_source, raw_source))
@@ -233,7 +233,7 @@ pub(crate) fn parse_select_item<'a>(
                                 Ok(text)
                             }
                         }
-                        _ => Err(Rich::custom(span, "Expected Identifier")),
+                        _ => Err(Rich::custom(span, super::common::EXPECTED_NAME)),
                     }),
                 ))
                 .then_ignore(just(Token::Iti))
@@ -297,7 +297,7 @@ pub(crate) fn parse_join_clause<'a>(
             symbol_type: SymbolType::Table,
             span: Some((span.start(), span.end())),
         }),
-        _ => Err(Rich::custom(span, "expected instrumental (Join Table)")),
+        _ => Err(Rich::custom(span, "expected the joined table, in the instrumental plural with `सह`: `लेखकैः सह`")),
     });
 
     // A join is `<table> सह <condition> इति मेलनेन` (INNER), or
@@ -374,13 +374,13 @@ pub fn parse_dql<'a>(
         let body = parse_dql_body(expr_parser.clone(), subquery_parser);
 
         let fetch_verb_parser = any().filter(|tok| matches!(tok, Token::FetchVerb(_)))
-            .map(|tok| match tok {
+            .map_with(|tok, e| match tok {
                 Token::FetchVerb(s) => Identifier {
                     text: s.clone(),
                     vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana: Vachana::Eka, linga: None },
                     pratipadika: "आह्रियताम्".to_string(),
                     symbol_type: SymbolType::Variable,
-                    span: None,
+                    span: { let s: SimpleSpan = e.span(); Some((s.start(), s.end())) },
                 },
                 _ => unreachable!(),
             })

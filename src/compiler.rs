@@ -284,10 +284,7 @@ impl Default for CompilerConfig {
 fn external_value_type(name: &str, contexts: &[crate::ast_codegen::ParamContext]) -> Result<Option<String>> {
     use crate::ast_codegen::ParamContext;
     if contexts.is_empty() {
-        bail!(
-            "the external value `{}` meets no column or value to take its type from: compare it with a column, give it to one, or make it a function's operand",
-            name
-        );
+        return Err(crate::diagnostics::Diagnostic::ExternalValueWithoutType { name: name.to_string() }.into());
     }
     let typed: Vec<(&'static str, &String)> = contexts.iter().filter_map(|c| match c {
         ParamContext::Typed { category, sql_type } => Some((*category, sql_type)),
@@ -295,10 +292,7 @@ fn external_value_type(name: &str, contexts: &[crate::ast_codegen::ParamContext]
     }).collect();
     if let Some((first_kind, _)) = typed.first() {
         if let Some((kind, _)) = typed.iter().find(|(k, _)| k != first_kind) {
-            bail!(
-                "the external value `{}` stands for {} in one place and for {} in another; one external value has one type, so declare one for each",
-                name, first_kind, kind
-            );
+            return Err(crate::diagnostics::Diagnostic::ExternalValueTwoTypes { name: name.to_string(), first: *first_kind, second: *kind }.into());
         }
     }
     Ok(typed.first().map(|(_, sql_type)| (*sql_type).clone()))
@@ -481,7 +475,7 @@ impl Compiler {
         use crate::lexer::tokenize;
         use crate::ssql_parser::{convert_vibhakti_tokens, parse};
         
-        let lexer_tokens = tokenize(source).context("Lexer failed for schema")?;
+        let lexer_tokens = tokenize(source).context("Syntax error in the schema")?;
         let positions: Vec<usize> = lexer_tokens.iter().map(|t| t.position).collect();
         
         let mut annotator = crate::annotator::Annotator::new()?;
@@ -491,8 +485,8 @@ impl Compiler {
         
         let ast = parse(parser_tokens).map_err(|errors| {
             crate::declaration_check::keyword_used_as_name(source)
-                .map(|m| anyhow::anyhow!("Schema Parse errors: {}", offsets_to_line_col(&m, source)))
-                .unwrap_or_else(|| anyhow::anyhow!("Schema Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
+                .map(|m| anyhow::anyhow!("Syntax error in the schema: {}", offsets_to_line_col(&m, source)))
+                .unwrap_or_else(|| anyhow::anyhow!("Syntax error in the schema: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
         })?;
         
         let mut ddl_stmts = Vec::new();
@@ -525,6 +519,23 @@ impl Compiler {
     /// hint (internal issue 0002); a source that compiles is never touched.
     pub fn compile_string_with_path(&mut self, source: &str, source_path: &Path) -> Result<String> {
         self.compile_string_with_path_unhinted(source, source_path).map_err(|e| {
+            // A finding worded in `diagnostics` is labelled by its own kind,
+            // not by the stage that met it ("Code generation failed").
+            let e = match e.chain().find_map(|c| c.downcast_ref::<crate::diagnostics::Diagnostic>()) {
+                Some(d) => anyhow::anyhow!("{}: {}", d.headline(), d),
+                None => e,
+            };
+            // A message from a later stage (code generation) may still place a
+            // word by its tokens (` at a..b`); every front end reads a byte offset.
+            let e = match crate::lexer::tokenize(source) {
+                Ok(tokens) => {
+                    let text = format!("{:#}", e);
+                    let positions: Vec<usize> = tokens.iter().map(|t| t.position).collect();
+                    let located = spans_to_offsets(&text, &positions, source.len());
+                    if located != text { anyhow::anyhow!("{}", located) } else { e }
+                }
+                Err(_) => e,
+            };
             let hints: Vec<String> = self
                 .missing_virama_suggestions(source)
                 .into_iter()
@@ -587,16 +598,19 @@ impl Compiler {
         use crate::ast_codegen::AstCodeGen;
         
         // Step 1: Tokenize
-        let lexer_tokens = tokenize(source).context("Lexer failed")?;
+        let lexer_tokens = tokenize(source).context("Syntax error")?;
         let positions: Vec<usize> = lexer_tokens.iter().map(|t| t.position).collect();
         Self::check_declarations(source)?;
+        if let Some(d) = crate::annotator::misplaced_external_value(&lexer_tokens) {
+            return Err(d.into());
+        }
 
         // Every statement ends with the pūrṇavirāma: a source whose last
         // token is anything else has an unfinished final sentence.
         if let Some(last) = lexer_tokens.last() {
             if !matches!(last.token_type, crate::annotator::TokenType::Purnadanda) {
                 anyhow::bail!(
-                    "Incomplete statement: the last statement must end with '।' (found '{}' at byte offset {})",
+                    "Syntax error: the last statement does not end with `।`: add it after its last word, `{}` at byte offset {}",
                     last.text, last.position
                 );
             }
@@ -607,33 +621,35 @@ impl Compiler {
         let enriched_tokens_pass1 = annotator_pass1.annotate(lexer_tokens.clone(), &self.schema)?;
         let parser_tokens_pass1 = convert_vibhakti_tokens(enriched_tokens_pass1);
         
-        // Parse AST (assuming it succeeds for DDL with default schema)
+        // The schema pass reads the declarations (tables, views, named
+        // queries) the file makes. When the file does not parse as a whole,
+        // it reads those of the statements that do parse on their own, so
+        // a mistake later in the file is reported with its tables known, as
+        // it is when the schema is a separate file.
         let mut ddl_stmts = Vec::new();
         let mut cte_decls = Vec::new();
-        
-        match parse(parser_tokens_pass1) {
-            Ok(ast_node) => {
-                match ast_node {
-                    crate::ast::AstNode::QueryBatch { statements, .. } => {
-                        for stmt in statements {
-                            match stmt {
-                                crate::ast::Statement::Ddl(ddl) => ddl_stmts.push(ddl),
-                                crate::ast::Statement::VarDecl { name, value, .. } => cte_decls.push((name, *value)),
-                                _ => {}
-                            }
-                        }
-                    },
-                    crate::ast::AstNode::Statement(stmt) => {
-                        match stmt {
-                            crate::ast::Statement::Ddl(ddl) => ddl_stmts.push(ddl),
-                            crate::ast::Statement::VarDecl { name, value, .. } => cte_decls.push((name, *value)),
-                            _ => {}
-                        }
+        let mut collect = |stmt: crate::ast::Statement| match stmt {
+            crate::ast::Statement::Ddl(ddl) => ddl_stmts.push(ddl),
+            crate::ast::Statement::VarDecl { name, value, .. } => cte_decls.push((name, *value)),
+            _ => {}
+        };
+        let read = |node: crate::ast::AstNode, collect: &mut dyn FnMut(crate::ast::Statement)| match node {
+            crate::ast::AstNode::QueryBatch { statements, .. } => statements.into_iter().for_each(|s| collect(s)),
+            crate::ast::AstNode::Statement(stmt) => collect(stmt),
+        };
+
+        match parse(parser_tokens_pass1.clone()) {
+            Ok(node) => read(node, &mut collect),
+            // A parse that ran out of time is not tried again piece by piece.
+            Err(errors) if errors.iter().any(|e| e.starts_with("Parsing this statement took")) => {}
+            // Pass 2 reports the errors, with what is collected here.
+            Err(_) => {
+                for statement in parser_tokens_pass1.split_inclusive(|t| matches!(t, crate::ssql_parser::Token::Purnadanda)) {
+                    if let Ok(node) = parse(statement.to_vec()) {
+                        read(node, &mut collect);
                     }
                 }
-            },
-            // Pass 2 reports the same errors with the full schema.
-            Err(_) => {}
+            }
         }
 
         drop(annotator_pass1); // Release pass-1 annotator before PASS 2
@@ -677,20 +693,23 @@ impl Compiler {
         let mut ast = crate::ssql_parser::parse_checked(parser_tokens)
             .map_err(|errors| {
                 crate::declaration_check::keyword_used_as_name(source)
-                    .map(|m| anyhow::anyhow!("Parse errors: {}", m))
-                    .unwrap_or_else(|| anyhow::anyhow!("Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
+                    .map(|m| anyhow::anyhow!("Syntax error: {}", m))
+                    .unwrap_or_else(|| anyhow::anyhow!("Syntax error: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
             })?;
 
         normalize_udf_select_columns(&mut ast, &self.schema);
         
         // Step 4: Validate (Schema-First Check)
+        // Its messages place a word by its tokens (` at a..b`), which become
+        // byte offsets here, as a parse error's do.
         let mut validator = crate::validator::Validator::new(&self.schema);
-        validator.validate(&ast)?;
+        validator.validate(&ast)
+            .map_err(|e| anyhow::anyhow!("{}", spans_to_offsets(&format!("{:#}", e), &positions, source.len())))?;
         
-        // Fail compilation if any grammar warnings/errors exist
+        // Every finding of the validator fails the compile. Each message
+        // carries its own label (`Grammar error: …`, `Name error: …`).
         if !validator.warnings.is_empty() {
-            let messages: Vec<&str> = validator.warnings.iter().map(|w| w.trim_start_matches("Grammar Warning: ")).collect();
-            return Err(anyhow::anyhow!("Grammar error: {}", messages.join("\n")));
+            return Err(anyhow::anyhow!("{}", spans_to_offsets(&validator.warnings.join("\n"), &positions, source.len())));
         }
         
 
@@ -881,7 +900,7 @@ impl Compiler {
         }
         let sql_parts = numbered;
         if let Some(unused) = param_names.iter().enumerate().find(|(i, _)| !codegen.used_params.contains(i)) {
-            bail!("`{}` is declared as an external value (`बाह्या सञ्ज्ञा`) but not used: remove the declaration, or use the value", unused.1);
+            return Err(crate::diagnostics::Diagnostic::ExternalValueUnused { name: unused.1.clone() }.into());
         }
 
         let sql = sql_parts.join("\n");
@@ -921,7 +940,7 @@ impl Compiler {
         use crate::analysis::{SymbolCollector, AnalysisData};
         
         // 1. Tokenize
-        let lexer_tokens = tokenize(source).context("Lexer failed")?;
+        let lexer_tokens = tokenize(source).context("Syntax error")?;
         let positions: Vec<usize> = lexer_tokens.iter().map(|t| t.position).collect();
         
         // 2. Annotate
@@ -934,8 +953,8 @@ impl Compiler {
         let ast = parse(parser_tokens)
             .map_err(|errors| {
                 crate::declaration_check::keyword_used_as_name(source)
-                    .map(|m| anyhow::anyhow!("Parse errors: {}", m))
-                    .unwrap_or_else(|| anyhow::anyhow!("Parse errors: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
+                    .map(|m| anyhow::anyhow!("Syntax error: {}", m))
+                    .unwrap_or_else(|| anyhow::anyhow!("Syntax error: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
             })?;
             
         // 4. Collect Symbols
@@ -1145,7 +1164,23 @@ impl Compiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
+    #[test]
+    fn an_excerpt_marks_the_word_in_its_line() {
+        let source = "पुस्तकेभ्यः\nशीर्षकम् च आह्रियताम् ।\n";
+        let at = source.find("आह्रियताम्").unwrap();
+        let shown = with_excerpts(&format!("Grammar error: `आह्रियताम्` at byte offset {} is singular", at), source);
+        assert_eq!(
+            shown,
+            "Grammar error: `आह्रियताम्` at line 2, column 12 is singular\n  |\n2 | शीर्षकम् च »आह्रियताम्« ।"
+        );
+        // A stray mark is marked alone; a message with no place gets no excerpt.
+        let source = "पुस्तकेभ्यः शीर्षकम्, मूल्यम् ।";
+        let at = source.find(',').unwrap();
+        assert!(with_excerpts(&format!("Syntax error: comma at byte offset {}", at), source).ends_with("शीर्षकम्»,« मूल्यम् ।"));
+        assert_eq!(with_excerpts("Name error: no place", source), "Name error: no place");
+    }
+
     #[test]
     fn test_compiler_creation() {
         let config = CompilerConfig {
@@ -1198,6 +1233,51 @@ pub struct ViramaSuggestion {
     pub end: usize,
     pub typed: String,
     pub suggested: String,
+}
+
+/// Each line of `message` that places something at a byte offset, followed
+/// by that line of `source` with the word there between `»` and `«`:
+///
+/// ```text
+/// Grammar error: `आह्रियेताम्` at line 1, column 41 is dual …
+///   |
+/// 1 | पुस्तकेभ्यः शीर्षकम् च मूल्यम् च भाषा च »आह्रियेताम्« ।
+/// ```
+///
+/// The word is marked in the line, not by carets under it: terminals do not
+/// agree on how many cells a Devanagari vowel sign takes, so carets could
+/// stand under the wrong letters. Offsets become line and column, as in
+/// `offsets_to_line_col`.
+pub fn with_excerpts(message: &str, source: &str) -> String {
+    const MARKER: &str = "byte offset ";
+    let mut out = Vec::new();
+    for line in message.lines() {
+        out.push(offsets_to_line_col(line, source));
+        let Some(i) = line.find(MARKER) else { continue };
+        let digits: String = line[i + MARKER.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+        let Ok(offset) = digits.parse::<usize>() else { continue };
+        if offset >= source.len() || !source.is_char_boundary(offset) {
+            continue;
+        }
+        let start = source[..offset].rfind('\n').map_or(0, |n| n + 1);
+        let end = source[offset..].find('\n').map_or(source.len(), |n| offset + n);
+        // A word up to the next space; a stray punctuation mark (`(`, `,`) alone.
+        let rest = &source[offset..end];
+        let word_len: usize = match rest.chars().next() {
+            Some(c) if c.is_ascii_punctuation() && c != '"' => c.len_utf8(),
+            _ => rest.chars().take_while(|c| !c.is_whitespace()).map(char::len_utf8).sum(),
+        };
+        let marked = format!(
+            "{}»{}«{}",
+            &source[start..offset],
+            &source[offset..offset + word_len],
+            &source[offset + word_len..end]
+        );
+        let number = (source[..offset].matches('\n').count() + 1).to_string();
+        out.push(format!("{} |", " ".repeat(number.len())));
+        out.push(format!("{} | {}", number, marked.trim_end()));
+    }
+    out.join("\n")
 }
 
 /// Replace each "byte offset N" in a message with "line L, column C" of

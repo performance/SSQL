@@ -7,7 +7,7 @@ use anyhow::{bail, Result};
 use std::collections::HashMap;
 
 use crate::morphology::MorphologyEngine;
-use crate::types::{Linga, Vachana};
+use crate::types::{Linga, Vachana, Vibhakti};
 
 /// Characters that would let a `"..." इति आख्या` string break out of the SQL
 /// identifier position it's placed in once embedded via `format!` in codegen
@@ -484,6 +484,54 @@ impl Schema {
         }
 
         None
+    }
+
+    /// For a message about a word that is no column of `tables`: the
+    /// columns' forms spelled nearly the same as it, and the columns'
+    /// nominatives (sorted).
+    pub fn column_suggestions(&self, tables: &[String], word: &str) -> (Vec<String>, Vec<String>) {
+        let mut forms: Vec<String> = Vec::new();
+        let mut nominatives: Vec<String> = Vec::new();
+        if let Ok(mut m) = crate::morphology::MorphologyEngine::new() {
+            for table in tables.iter().filter_map(|t| self.tables.get(t)) {
+                for column in table.fields.values() {
+                    if let Ok(declined) = m.decline_with_gender(&column.pratipadika, column.gender, Vachana::Eka) {
+                        nominatives.extend(declined.forms.get(&Vibhakti::Prathama).cloned());
+                        forms.extend(declined.forms.into_values());
+                    }
+                }
+            }
+        }
+        nominatives.sort();
+        nominatives.dedup();
+        forms.sort();
+        forms.dedup();
+        let near = crate::diagnostics::nearest(word, forms.iter().map(String::as_str)).into_iter().map(str::to_string).collect();
+        (near, nominatives)
+    }
+
+    /// The declared tables by their nominative plural (sorted), for a
+    /// message about a word that names none.
+    pub fn table_nominatives(&self) -> Vec<String> {
+        let mut tables = Vec::new();
+        if let Ok(mut m) = crate::morphology::MorphologyEngine::new() {
+            for info in self.tables.values() {
+                if let Ok(declined) = m.decline_with_gender(&info.pratipadika, info.gender, Vachana::Bahu) {
+                    tables.extend(declined.forms.get(&Vibhakti::Prathama).cloned());
+                }
+            }
+        }
+        tables.sort();
+        tables
+    }
+
+    /// The declared tables' forms spelled nearly the same as `word`.
+    pub fn tables_near(&self, word: &str) -> Vec<String> {
+        let forms = self.tables.values().flat_map(|t| t.form_map.keys()).map(String::as_str);
+        let mut near: Vec<String> = crate::diagnostics::nearest(word, forms).into_iter().map(str::to_string).collect();
+        near.sort();
+        near.dedup();
+        near
     }
 
     pub fn resolve_pratipadika(&self, word: &str) -> Option<&str> {

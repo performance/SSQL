@@ -662,10 +662,19 @@ impl Backend {
             code: None,
             code_description: None,
             source: Some(source_name.to_string()),
-            message,
+            message: Self::without_position(&message),
             related_information: None,
             tags: None,
             data: None,
+        }
+    }
+
+    /// A message without the place it names (` at 12..13`, ` at byte
+    /// offset 40`): the editor marks the place itself, from `range`.
+    fn without_position(message: &str) -> String {
+        match Regex::new(r" at (?:\d+\.\.\d+|byte offset \d+)") {
+            Ok(re) => re.replace_all(message, "").into_owned(),
+            Err(_) => message.to_string(),
         }
     }
 
@@ -1449,10 +1458,10 @@ mod tests {
         };
         // Each of these is rejected by the CLI, so the editor must flag it.
         for (src, expected) in [
-            ("लेखकेभ्यः नाम ।", "Missing action verb"),
-            ("लेखकेभ्यः नाम आह्रियताम्", "must end with '।'"),
+            ("लेखकेभ्यः नाम ।", "the statement has no verb"),
+            ("लेखकेभ्यः नाम आह्रियताम्", "does not end with `।`"),
             ("पुस्तकेभ्यः मूल्यस्य सरासरी आह्रियताम् ।", "Use `माध्यम्`"), // lexicon-allow
-            ("पुस्तकेभ्यः निष्कास्यताम् ।", "Parse errors"),
+            ("पुस्तकेभ्यः निष्कास्यताम् ।", "Syntax error"),
         ] {
             let found = errors(src);
             assert!(found.iter().any(|m| m.contains(expected)), "{}: expected `{}` in {:?}", src, expected, found);
@@ -1573,8 +1582,8 @@ mod tests {
         let (_, bad_diags) = Backend::analyze_and_diagnose(bad_verb_src, &query_path);
         let verb_err = bad_diags
             .iter()
-            .find(|d| d.message.contains("Subject-Verb Agreement"))
-            .expect("Expected Subject-Verb Agreement diagnostic");
+            .find(|d| d.message.contains("columns are selected: the verb is the dual"))
+            .expect("Expected the verb-number diagnostic");
         assert_eq!(
             verb_err.range.start.line, 3,
             "Expected error on line 3 (4th line where आह्रियताम् sits), got: {:?}",

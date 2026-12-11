@@ -47,7 +47,7 @@ fn in_case(tokens: &[Token]) -> Option<Diagnosis> {
             let cond = &body[..end];
             let plain = !cond.iter().any(|t| matches!(t, Token::Yat));
             if plain && cond.iter().any(|t| matches!(t, Token::Cha)) && cond.iter().any(|t| matches!(t, Token::Va)) {
-                return Some(("A list mixes 'च' (and) with 'वा' (or), which has no single reading; group the part you mean with 'यत् … इति' (e.g. 'यत् A वा B वा इति च C च')", i));
+                return Some(("a list mixes `च` (and) with `वा` (or), which has no single reading: group the part you mean with `यत् … इति`, as `यत् A वा B वा इति च C च`", i));
             }
         }
     }
@@ -141,6 +141,223 @@ fn offset_without_iti(tokens: &[Token]) -> Option<Diagnosis> {
         .map(|i| ("an OFFSET is given as a LIMIT is, with `इति`: `५ इति मित्या २ इति अपसारेण`", i + 1))
 }
 
+fn is_aggregate(t: &Token) -> bool {
+    matches!(t, Token::Yogah | Token::Ganana | Token::Madhyam | Token::Mahattam | Token::Laghutamam)
+}
+
+fn is_column_word(t: &Token) -> bool {
+    matches!(t, Token::Prathama { .. } | Token::Identifier(_))
+}
+
+/// The statements of `tokens`, each with the index of its first token.
+fn statements(tokens: &[Token]) -> Vec<(usize, &[Token])> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, t) in tokens.iter().enumerate() {
+        if matches!(t, Token::Purnadanda) {
+            out.push((start, &tokens[start..i]));
+            start = i + 1;
+        }
+    }
+    if start < tokens.len() {
+        out.push((start, &tokens[start..]));
+    }
+    out
+}
+
+/// A range (`… मध्ये`) with one bound, or three: it has two, with the dual
+/// pronoun.
+fn range_bounds(tokens: &[Token]) -> Option<Diagnosis> {
+    const MESSAGE: &str = "a range (`… मध्ये`) has two bounds, each with its own `च`, and the dual pronoun: `मूल्यम् २० च ५० च इत्यनयोः मध्ये अस्ति`";
+    for i in 1..tokens.len() {
+        if !matches!(tokens[i], Token::Madhye) {
+            continue;
+        }
+        if !matches!(tokens[i - 1], Token::Ityayoh(_)) {
+            return Some((MESSAGE, i));
+        }
+        // Count the constant bounds: the `च`s back to the first word that
+        // is not a constant or `च` (bounds that are columns are not judged).
+        let bounds = tokens[..i - 1]
+            .iter()
+            .rev()
+            .take_while(|t| matches!(t, Token::Cha | Token::Number(_) | Token::StringLit(_)))
+            .filter(|t| matches!(t, Token::Cha))
+            .count();
+        if bounds > 2 {
+            return Some((MESSAGE, i));
+        }
+    }
+    None
+}
+
+/// The retired postfix substring, `शीर्षकस्य १ इत्यस्मात् ३ खण्डः`.
+fn postfix_substring(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(3).position(|w| matches!(w, [Token::Ityasmat(_), Token::Number(_), Token::Khandah]))
+        .map(|i| ("a part of a text is said in the locative: `शीर्षके १ स्थानात् आरभ्य ३ वर्णानाम् खण्डः`", i))
+}
+
+/// A window ordered by a key with no direction: `मूल्यस्य अनुसारम् क्रमः`.
+fn window_order_direction(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| matches!(w[0], Token::Anusaram) && !matches!(w[1], Token::ArohaKramena | Token::AvarohaKramena))
+        .map(|i| ("a window's ordering names its direction: `मूल्यस्य अनुसारम् आरोहक्रमेण` (ascending) or `… अवरोहक्रमेण` (descending)", i + 1))
+}
+
+/// Two parts in the plural: `२ भागेषु`.
+fn two_parts_dual(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| {
+        matches!(&w[0], Token::Number(n) if n == "२" || n == "2")
+            && matches!(&w[1], Token::Saptami { text, .. } if text == "भागेषु")
+    }).map(|i| ("two parts take the dual: `२ भागयोः`; `भागेषु` is for three or more", i + 1))
+}
+
+/// `विद्यते` (EXISTS) said of something that is not a subquery.
+fn exists_without_subquery(tokens: &[Token]) -> Option<Diagnosis> {
+    (1..tokens.len()).find(|&i| {
+        matches!(tokens[i], Token::Vidyate)
+            && !matches!(tokens[i - 1], Token::Iti | Token::Na)
+    }).map(|i| ("`विद्यते` (EXISTS) is said of a subquery: `यत् लेखकेभ्यः … नाम आह्रियताम् इति विद्यते`", i))
+}
+
+/// A second plural ablative where a column's table would be: the table
+/// read from is the plural ablative, a column's table the genitive singular.
+fn plural_ablative_qualifier(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(3).position(|w| {
+        matches!(&w[0], Token::Panchami { vachana: crate::types::Vachana::Bahu, .. })
+            && matches!(&w[1], Token::Panchami { vachana: crate::types::Vachana::Bahu, .. })
+            && is_column_word(&w[2])
+    }).map(|i| ("a column's table is named in the genitive singular (`आपणस्य नाम`); the plural ablative names only the table read from", i + 1))
+}
+
+/// An UPDATE or DELETE that names no rows: a filter (`… इति नियमेन`), or
+/// all of them said explicitly.
+fn dml_without_rows(tokens: &[Token]) -> Option<Diagnosis> {
+    for (start, statement) in statements(tokens) {
+        let has = |f: fn(&Token) -> bool| statement.iter().any(f);
+        if has(|t| matches!(t, Token::Niyamena)) || has(|t| matches!(t, Token::Yat)) {
+            continue;
+        }
+        if has(|t| matches!(t, Token::DeleteVerb)) && !has(|t| matches!(t, Token::Sarvam)) {
+            return Some(("a DELETE names the rows it removes: those of a filter (`… इति नियमेन निष्कास्यताम्`), or all of them, `ग्राहकेभ्यः सर्वम् निष्कास्यताम्`", start));
+        }
+        if has(|t| matches!(t, Token::UpdateVerb(_))) && !has(|t| matches!(t, Token::Sarvatra)) {
+            return Some(("an UPDATE names the rows it changes: those of a filter (`… इति नियमेन`), or all of them, `पुस्तकेषु सर्वत्र मूल्यम् ६० इति परिवर्त्यताम्`", start));
+        }
+    }
+    None
+}
+
+/// An UPDATE pair without its `इति`: `मूल्यम् ६० परिवर्त्यताम्`.
+fn update_pair_without_iti(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(3).position(|w| {
+        is_column_word(&w[0])
+            && matches!(w[1], Token::Number(_) | Token::StringLit(_))
+            && matches!(w[2], Token::UpdateVerb(_))
+    }).map(|i| ("a changed column is given with its value and `इति`: `मूल्यम् ६० इति परिवर्त्यताम्`", i + 2))
+}
+
+/// The comparisons the grammar's furthest error hides: a missing adjective,
+/// a bare equality, `अधिक-` with the instrumental, a pronoun followed by a
+/// column, and a column compared in its own instrumental.
+fn comparison_shapes(tokens: &[Token]) -> Option<Diagnosis> {
+    let instrumental_pronoun = |t: &Token| matches!(t, Token::Tritiya { text, .. } if text == "इत्यनेन" || text == "इत्यनया");
+    for i in 1..tokens.len() {
+        let (previous, t) = (&tokens[i - 1], &tokens[i]);
+        if matches!(t, Token::Asti | Token::Nasti) {
+            if matches!(previous, Token::Ityasmat(_)) || instrumental_pronoun(previous) {
+                return Some(("a comparison names how it compares, before `अस्ति`: `५ इत्यस्मात् अधिकम् अस्ति`, `न्यूनम्`, or `५ इत्यनेन समम् अस्ति`", i));
+            }
+            if matches!(previous, Token::Number(_) | Token::StringLit(_)) && i >= 2 && is_column_word(&tokens[i - 2]) {
+                return Some(("an equality is said with the pronoun and `सम-`: `अङ्कः \"978\" इत्यनेन समः अस्ति`", i - 1));
+            }
+        }
+        if instrumental_pronoun(previous) && matches!(t, Token::Adhikam(_) | Token::Nyunam(_)) {
+            return Some(("`अधिक-` and `न्यून-` take the ablative: `५ इत्यस्मात् अधिकम्`; the instrumental `इत्यनेन` is for `सम-`", i - 1));
+        }
+        if instrumental_pronoun(previous) && matches!(t, Token::Prathama { .. }) && matches!(tokens.get(i + 1), Some(Token::Asti | Token::Nasti)) {
+            return Some(("after the pronoun comes how it compares (`समम्`, `समा` …); one comparison compares two values: `भाषा \"x\" इत्यनया समा अस्ति`", i));
+        }
+        if matches!(previous, Token::Tritiya { text, .. } if text != "इत्यनेन" && text != "इत्यनया") && matches!(t, Token::Samam(_)) {
+            return Some(("a compared column is named with the pronoun, not in its own instrumental: `पुस्तकस्य प्रकाशनवर्षम् इत्यनेन समम्`", i - 1));
+        }
+    }
+    None
+}
+
+/// A result in the genitive given a pronoun: `अवशिष्टस्य इत्यस्य योगः`.
+fn genitive_result_pronoun(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| {
+        matches!(w[0], Token::GunanasyaGen | Token::AvashistasyaGen | Token::LabdhasyaGen)
+            && matches!(w[1], Token::Ityasya(_) | Token::Ityasyah(_))
+    }).map(|i| ("a result in the genitive is an aggregate's argument as it stands, with no pronoun: `मूल्यात् १ विशोध्य अवशिष्टस्य योगः`", i + 1))
+}
+
+/// The retired alias `… इति <name>` before the verb, without `आख्या`.
+fn alias_without_akhya(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(3).position(|w| matches!(w[0], Token::Iti) && is_column_word(&w[1]) && matches!(w[2], Token::FetchVerb(_)))
+        .map(|i| ("a result is named with `आख्या`: `मूल्यस्य योगः सकलमूल्यम् इति आख्या`", i))
+}
+
+/// An ordering after what is selected: it comes before.
+fn order_after_select(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| matches!(w, [Token::Kramena, Token::FetchVerb(_)]))
+        .map(|i| ("the ordering (`… इति क्रमेण`) comes before what is selected: `पुस्तकेभ्यः मूल्यम् अवरोहः इति क्रमेण शीर्षकम् च मूल्यम् च आह्रियेताम्`", i))
+}
+
+/// An aggregate's or date part's argument in the nominative.
+fn nominative_argument(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| is_column_word(&w[0]) && is_aggregate(&w[1]))
+        .map(|i| ("an aggregate's argument is in the genitive: `मूल्यस्य योगः`", i))
+        .or_else(|| {
+            tokens.windows(2).position(|w| matches!(w[0], Token::Prathama { .. }) && matches!(w[1], Token::Varsham | Token::Masah | Token::Dinam))
+                .map(|i| ("a date part's date is in the genitive: `विक्रयणदिनाङ्कस्य वर्षम्`", i))
+        })
+}
+
+/// An index's columns closed by the pronoun of another number.
+fn index_pronoun(tokens: &[Token]) -> Option<Diagnosis> {
+    for (start, statement) in statements(tokens) {
+        let Some(at) = statement.iter().position(|t| matches!(t, Token::Aadhare)) else { continue };
+        if at == 0 {
+            continue;
+        }
+        let items = statement[..at].iter().filter(|t| matches!(t, Token::Cha)).count();
+        let wrong = match &statement[at - 1] {
+            Token::Ityesham(_) => items == 2,
+            Token::Ityayoh(_) => items > 2,
+            _ => false,
+        };
+        if wrong {
+            return Some(("two index columns are closed by `इत्यनयोः`, three or more by `इत्येषाम्`", start + at - 1));
+        }
+    }
+    None
+}
+
+/// `सङ्ग्रहबिन्दुः प्रति`: what `प्रति` goes back to is in the accusative.
+fn rollback_target(tokens: &[Token]) -> Option<Diagnosis> {
+    tokens.windows(2).position(|w| matches!(w, [Token::Sangrahabinduh, Token::Prati]))
+        .map(|i| ("what `प्रति` goes back to is in the accusative: `\"sp\" इति सङ्ग्रहबिन्दुम् प्रति व्यवहारः प्रत्याह्रियताम्`", i))
+}
+
+/// A window function with no window after it: `पूर्वपङ्क्तेः मूल्यम् पूर्वमूल्यम् इति आख्या`.
+fn window_function_without_window(tokens: &[Token]) -> Option<Diagnosis> {
+    const MESSAGE: &str = "a window function (`सघनश्रेणी`, `भागाङ्कः`, `पूर्वपङ्क्तेः …`) is computed over a window, given after it with `यत्र`: `पूर्वपङ्क्तेः मूल्यम् यत्र मूल्यस्य अनुसारम् आरोहक्रमेण`";
+    for (i, t) in tokens.iter().enumerate() {
+        // `श्रेणी` is left out: it is also a column's name.
+        if !matches!(t, Token::SaghanaShreni | Token::Bhagankah | Token::Chaturthamshankah
+            | Token::PurvaPankteh | Token::AnantaraPankteh | Token::PurvaPanktehN(_) | Token::AnantaraPanktehN(_)) {
+            continue;
+        }
+        // The window comes before the item ends: its `च`, `इति`, the verb or `।`.
+        let item = tokens[i + 1..].iter().take_while(|t| !matches!(t, Token::Cha | Token::Iti | Token::FetchVerb(_) | Token::Purnadanda));
+        if !item.clone().any(|t| matches!(t, Token::Yatra)) {
+            return Some((MESSAGE, i));
+        }
+    }
+    None
+}
+
 /// The message for a statement whose parse failed, if one of these applies.
 pub(crate) fn diagnose(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty() {
@@ -154,5 +371,21 @@ pub(crate) fn diagnose(tokens: &[Token]) -> Option<String> {
         .or_else(|| doubled_subquery_group(tokens))
         .or_else(|| insert_pairs(tokens))
         .or_else(|| offset_without_iti(tokens))
+        .or_else(|| range_bounds(tokens))
+        .or_else(|| postfix_substring(tokens))
+        .or_else(|| window_order_direction(tokens))
+        .or_else(|| two_parts_dual(tokens))
+        .or_else(|| window_function_without_window(tokens))
+        .or_else(|| exists_without_subquery(tokens))
+        .or_else(|| plural_ablative_qualifier(tokens))
+        .or_else(|| dml_without_rows(tokens))
+        .or_else(|| update_pair_without_iti(tokens))
+        .or_else(|| comparison_shapes(tokens))
+        .or_else(|| genitive_result_pronoun(tokens))
+        .or_else(|| alias_without_akhya(tokens))
+        .or_else(|| order_after_select(tokens))
+        .or_else(|| nominative_argument(tokens))
+        .or_else(|| index_pronoun(tokens))
+        .or_else(|| rollback_target(tokens))
         .map(|(message, at)| format!("{} at {}..{}", message, at, at + 1))
 }

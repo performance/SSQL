@@ -7,7 +7,7 @@ Language support for **SSQL (Samskrtam Structured Query Language)** — Devanaga
 - **Devanagari Syntax Highlighting**: Highlights SSQL verbs, *Kāraka* postpositions, types, constraints, aggregates, window functions, and Devanagari numerals (`०`–`९`).
 - **Language Server (`ssql-lsp`)**:
   - Automatic discovery of project-level `schema.सं` as well as in-file DDL and CTE declarations.
-  - Line- and token-accurate diagnostics from the lexer, parser, Pāṇinian static validator, and style/purity linter (`LINT-001`–`LINT-004`).
+  - Line- and token-accurate diagnostics from the lexer, parser, Pāṇinian static validator, and style linter (`LINT-003`, a note on standard spellings).
   - Hover documentation showing resolved SQL table/column mappings and grammatical roles.
   - Go-to-Definition (`F12`) across in-file DDL/CTE definitions and project `schema.सं`.
   - Document formatting (`Shift+Alt+F`).
