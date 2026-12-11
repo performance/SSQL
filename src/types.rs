@@ -130,7 +130,7 @@ impl fmt::Display for VibhaktiForm {
 ///
 /// This is the core innovation: unlike typical compilers where each token
 /// has exactly one type, SSQL tokens can have multiple possible types
-/// (e.g., छात्रः could be प्रथमा-एकवचन OR पञ्चमी-बहुवचन in some contexts).
+/// (e.g., छात्रः could be प्रथमा एकवचनम् OR पञ्चमी बहुवचनम् in some contexts).
 /// The parser uses grammar context to select the correct interpretation.
 #[derive(Debug, Clone)]
 pub struct VibhaktiToken {
@@ -146,7 +146,7 @@ pub struct VibhaktiToken {
     pub line: usize,
     pub column: usize,
     
-    /// The प्रथमा-एकवचन base form (canonical identifier)
+    /// The प्रथमा एकवचनम् base form (canonical identifier)
     /// Example: "छात्रेण" → pratipadika = "छात्रः"
     pub pratipadika: Option<String>,
 }

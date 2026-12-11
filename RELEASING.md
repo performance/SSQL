@@ -66,7 +66,8 @@ PATCH for fixes.
      (the WebAssembly crate has its own lockfile);
    - `uv run verify_all.py --dialect all`;
    - `uv run pytest`;
-   - `uv run python3 scripts/check_frontend_parity.py`.
+   - `uv run python3 scripts/check_frontend_parity.py`;
+   - `uv run python3 scripts/check_native_text.py`.
    Use `--no-fail-fast` with the first: without it, cargo stops at the
    first failing test binary and the tests after it do not run.
 2. Read what the messages say: `git diff <previous tag> --

@@ -18,7 +18,7 @@
   {
     "id": "Q03",
     "level": "प्रवेशः (Beginner)",
-    "title": "Masculine Concordance (पुंलिङ्ग-अन्वयः)",
+    "title": "Masculine Concordance (पुंलिङ्गान्वयः)",
     "prompt": "From inventory (वस्तुसूचीभ्यः), fetch book_id and quantity (भण्डारः, masculine) where quantity is less than १०.",
     "reference_sql": "SELECT book_id, quantity FROM inventory WHERE quantity < 10;",
     "solution_ssql": "वस्तुसूचीभ्यः भण्डारः १० इत्यस्मात् न्यूनः अस्ति इति नियमेन पुस्तकसङ्ख्या च भण्डारः च आह्रियेताम् ।"

@@ -23,7 +23,7 @@ so low-traffic categories should be filtered out of the report entirely.
 
 - Multi-table `JOIN` (orders ⋈ products)
 - `GROUP BY` aggregation with `SUM` over a computed expression (`quantity × unit_price_usd`)
-- `HAVING`-equivalent group filtering on an aggregate (`COUNT(...) > 500`), expressed postfix via SSQL's समूह-नियमेन
+- `HAVING`-equivalent group filtering on an aggregate (`COUNT(...) > 500`), expressed postfix via SSQL's समूहनियमेन
 
 ## Objectives
 

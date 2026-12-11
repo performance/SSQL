@@ -46,7 +46,7 @@ The SSQL compiler enforces **static grammatical and relational type safety** bef
   2. **Subject–Verb Number Agreement (`वचनसमन्वयः`):** The terminal *Karmaṇi Loṭ* verb must match the grammatical number of projected columns: singular `आह्रियताम्` (1 column), dual `आह्रियेताम्` (2 columns), or plural `आह्रियन्ताम्` (3+ columns); `सर्वम्`, all columns, is neuter singular and takes `आह्रियताम्`.
   3. **Explicit Nullability & Schema Resolution:** Null checks (`रिक्तः`/`रिक्ता`/`रिक्तम् अस्ति`) and column references are statically verified against `schema.सं`.
 
-#### **९. `विस्तारणीयता तथा पारिस्थितिकी` (Extensibility and Ecosystem)**
+#### **९. `विस्तारणीयता तथा उपकरणानि` (Extensibility and Tools)**
 SSQL pairs a **small, principled grammatical core** with a full developer ecosystem: bidirectional SQL-to-SSQL transpilation (`--from-sql`), canonical formatting (`--fmt`), Pāṇinian *padapāṭha* linting (`--lint`), the *Adhyetā* word-by-word grammar breakdown in the playground, and the `ssql-lsp` Language Server for modern editors.
 
 #### **१०. `परिवर्तनस्य विधानम्` (The Law of Change)**

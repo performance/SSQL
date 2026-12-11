@@ -3,6 +3,33 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.5.3 (2026-12-11)
+
+Nothing to change in a source: every source that compiled on 0.5.2
+compiles to the same SQL. No message changed.
+
+### Changed
+
+- `स्तम्भ` ("pillar", a calque of the English "column") is gone from the
+  project. SSQL has no noun for a column: you name the attribute itself.
+  - A column whose SQL name cannot be read is imported as `अनामकम्`
+    ("nameless"); it was `दत्तस्तम्भम्`.
+  - The playground's breakdown labels a table's declaration
+    `पटलनिरूपणम्`, and the column an INSERT or UPDATE writes to
+    `लक्ष्यपदम्`.
+  - The Sanskrit tutorial counts the words fetched (`एकम् पदम्`), not
+    "pillars".
+- Sanskrit compounds are written as one word, never with a hyphen: a
+  hyphen is an error in SSQL source, and a reader who copies it gets that
+  error. The playground's labels are now `समूहाधारः`, `क्रमाधारः`,
+  `तुलनाविशेषणम्`, `विधेयविशेषणम्` and the like. Example 02's notes wrote
+  the keyword as `समूह-नियमेन`; it is `समूहनियमेन`.
+- The Constitution's section ९ is `विस्तारणीयता तथा उपकरणानि`
+  (Extensibility and Tools): `पारिस्थितिकी` is a Hindi coinage. It was found
+  by a sweep of every Sanskrit word in the project for foreign words.
+- A check in CI, `scripts/check_native_text.py`, fails on a retired word
+  or a hyphenated Sanskrit word anywhere in the project's text.
+
 ## 0.5.2 (2026-12-11)
 
 Nothing to change in a source: every source that compiled on 0.5.1

@@ -5,13 +5,13 @@
 //!
 //! ## Two-Pass Architecture
 //!
-//! ### Pass 1: Symbol Table Population (सञ्ज्ञा-स्थापनम्)
+//! ### Pass 1: Symbol Table Population (सञ्ज्ञास्थापनम्)
 //! - Scans for declaration keywords (इति, स्वरूप्यताम्, etc.)
 //! - Identifies प्रथमा forms  
 //! - Generates all vibhakti forms using morphology engine
 //! - Populates symbol table
 //!
-//! ### Pass 2: Token Enrichment (विशेषण-योजनम्)
+//! ### Pass 2: Token Enrichment (विशेषणयोजनम्)
 //! - Processes each IDENTIFIER token from lexer
 //! - Looks up in symbol table
 //! - Creates VibhaktiToken with possible interpretations

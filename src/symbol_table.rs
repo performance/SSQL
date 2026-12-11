@@ -30,7 +30,7 @@ use std::collections::HashMap;
 /// A symbol table entry for one declension (singular OR plural, not both)
 #[derive(Debug, Clone)]
 pub struct SymbolEntry {
-    /// The प्रथमा-एकवचन or प्रथमा-बहुवचन form (canonical identifier)
+    /// The प्रथमा एकवचनम् or प्रथमा बहुवचनम् form (canonical identifier)
     pub pratipadika: String,
     
     /// Which vachan this entry represents

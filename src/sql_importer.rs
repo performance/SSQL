@@ -252,7 +252,7 @@ fn default_sanskrit_table_vocab(sql_table: &str) -> (String, String, Linga) {
         "employees" | "employee" => ("कर्मचारिणः".to_string(), "कर्मचारिन्".to_string(), Linga::Masculine),
         "departments" | "department" => ("विभागाः".to_string(), "विभाग".to_string(), Linga::Masculine),
         "sales" | "sale" => ("विक्रयाः".to_string(), "विक्रय".to_string(), Linga::Masculine),
-        "payments" | "payment" => ("भुगतानानि".to_string(), "भुगतान".to_string(), Linga::Neuter),
+        "payments" | "payment" => ("शोधनानि".to_string(), "शोधन".to_string(), Linga::Neuter),
         "reviews" | "review" => ("समीक्षाः".to_string(), "समीक्षा".to_string(), Linga::Feminine),
         other => {
             let stem = transliterate_ascii_to_devanagari(other.trim_end_matches('s'));
@@ -331,7 +331,7 @@ fn transliterate_ascii_to_devanagari(ascii: &str) -> String {
         out.push_str(piece);
     }
     if out.is_empty() {
-        "स्तम्भ".to_string()
+        "अनामक".to_string()
     } else {
         out
     }

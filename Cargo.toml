@@ -1,6 +1,6 @@
 [package]
 name = "ssql_compiler"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 description = "A compiler for SSQL (Samskrtam SQL) - a Sanskrit-based query language that compiles to SQL (SQLite, PostgreSQL)"
 license = "Apache-2.0"

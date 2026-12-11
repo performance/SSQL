@@ -528,7 +528,7 @@ fn describe_pronoun_token(surface: &str) -> Option<(&'static str, &'static str, 
             "षष्ठी / सप्तमी (Genitive / Locative)",
             "द्विवचनम् (Dual)",
             "त्रिलिङ्गम् (All Genders)",
-            "द्विवचन-सम्बन्धः (Dual Pair Connector — 'of/between these two')",
+            "द्विवचनसम्बन्धः (Dual Pair Connector — 'of/between these two')",
         )),
         "इत्येषु" => Some((
             "सप्तमी (Locative)",
@@ -585,9 +585,9 @@ fn build_token_breakdowns(
         let is_comp_adj = is_comparison_adjective(&vtok.text);
         let pronoun_info = describe_pronoun_token(&vtok.text);
         let category = if is_comp_adj {
-            "Adjective (तुलना-विशेषणम्)"
+            "Adjective (तुलनाविशेषणम्)"
         } else if pronoun_info.is_some() {
-            "Pronoun (तुलना-सर्वनाम)"
+            "Pronoun (तुलनासर्वनाम)"
         } else if is_ssql_verb(&vtok.text) {
             "Verb (क्रियापदम्)"
         } else {
@@ -671,7 +671,7 @@ fn build_token_breakdowns(
                     "कर्मणि (Passive)"
                 };
                 let verb_role = if is_copula {
-                    "सत्ता-क्रियापदम् (Predicate Copula Verb)"
+                    "सत्ताक्रियापदम् (Predicate Copula Verb)"
                 } else {
                     "क्रियापदम् (Statement Action Verb)"
                 };
@@ -690,7 +690,7 @@ fn build_token_breakdowns(
                         .or_else(|| resolve_stem_gender(schema, &stem, &vtok.text))
                 };
                 let role = if is_comp_adj {
-                    "विधेय-विशेषणम् (Comparison Predicate Adjective)"
+                    "विधेयविशेषणम् (Comparison Predicate Adjective)"
                 } else if matches!(first.vibhakti, Vibhakti::Prathama | Vibhakti::Dvitiya)
                     && !is_math_dvitiya
                     && !vtok.text.ends_with("ताम्")
@@ -704,11 +704,11 @@ fn build_token_breakdowns(
                         | Some("पूर्णमेलनेन") => {
                             "विशेष्यम् (JOIN Condition Subject — प्रथमा)"
                         }
-                        Some("समूहेन") => "समूह-आधारः (GROUP BY Column — प्रथमा)",
-                        Some("क्रमेण") => "क्रम-आधारः (ORDER BY Column / Direction — प्रथमा)",
-                        Some("रच्यताम्") => "पटल-स्तम्भः (DDL Table / Column Declaration)",
+                        Some("समूहेन") => "समूहाधारः (GROUP BY Column — प्रथमा)",
+                        Some("क्रमेण") => "क्रमाधारः (ORDER BY Column / Direction — प्रथमा)",
+                        Some("रच्यताम्") => "पटलनिरूपणम् (DDL Table / Column Declaration)",
                         Some("निवेश्यताम्") | Some("परिवर्त्यताम्") => {
-                            "स्तम्भ-अभिधानम् (DML Column Target)"
+                            "लक्ष्यपदम् (DML Column Target)"
                         }
                         _ => describe_karaka(Vibhakti::Prathama, first.vachana, &vtok.text),
                     }
@@ -727,7 +727,7 @@ fn build_token_breakdowns(
                     "प्रथमा (Nominative)".to_string(),
                     "एकवचनम् (Singular)".to_string(),
                     format_linga(adj_linga).to_string(),
-                    "विधेय-विशेषणम् (Comparison Predicate Adjective)".to_string(),
+                    "विधेयविशेषणम् (Comparison Predicate Adjective)".to_string(),
                 )
             } else {
                 (

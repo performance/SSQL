@@ -107,7 +107,7 @@ const CASES: &[Case] = &[
     // --- Boolean grouping with यत् … इति ---
     Case { name: "boolean_group_yat_iti", ssql: "पुस्तकेभ्यः यत् भाषा \"संस्कृतम्\" इत्यनया समा अस्ति वा भाषा \"पालि\" इत्यनया समा अस्ति वा इति च मूल्यम् २० इत्यस्मात् अधिकम् अस्ति च इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE ((t1.language = 'संस्कृतम्' OR t1.language = 'पालि') AND t1.price > 20)") },
     // --- One meaning in every dialect ---
-    Case { name: "real_type_is_double", ssql: "मापाः इति पटलम् \"measures\" इति आख्या माप इति पुंलिङ्गम् बहुवचनम् रच्यताम् यत्र मूल्यम् इति वास्तविकः \"v\" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् इति पटलम् ।", expect: Compiles("v REAL") },
+    Case { name: "real_type_is_double", ssql: "मानानि इति पटलम् \"measures\" इति आख्या मान इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत्र मूल्यम् इति वास्तविकः \"v\" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् इति पटलम् ।", expect: Compiles("v REAL") },
     Case { name: "order_by_nulls_last", ssql: "पुस्तकेभ्यः पुस्तकस्य मूल्यम् अवरोहः इति क्रमेण शीर्षकम् आह्रियताम् ।", expect: Compiles("ORDER BY t1.price DESC NULLS LAST") },
     Case { name: "weekday_number", ssql: "समीक्षाभ्यः समीक्षायाः समीक्षादिनाङ्कस्य वारः समीक्षावारः इति आख्या आह्रियताम् ।", expect: Compiles("CAST(strftime('%w', t1.review_date) AS INTEGER) AS समीक्षावारः") },
     // A date part is a number on both dialects: SQLite's strftime text
@@ -598,7 +598,7 @@ const PG_CASES: &[(&str, &str, &str)] = &[
     ("pg_time_of_a_date_column", "विक्रयणेभ्यः विक्रयणदिनाङ्कस्य समयः आह्रियताम् ।", "AS TIME))"),
     ("pg_datetime_whole_seconds", "विक्रयणेभ्यः विक्रयणदिनाङ्कस्य दिनाङ्कसमयः आह्रियताम् ।", "date_trunc('second', CAST("),
     ("pg_epoch_whole_seconds", "विक्रयणेभ्यः विक्रयणदिनाङ्कस्य युगसमयः आह्रियताम् ।", "FLOOR(EXTRACT(EPOCH"),
-    ("pg_real_type_is_double", "मापाः इति पटलम् \"measures\" इति आख्या माप इति पुंलिङ्गम् बहुवचनम् रच्यताम् यत्र मूल्यम् इति वास्तविकः \"v\" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् इति पटलम् ।", "v NUMERIC"),
+    ("pg_real_type_is_double", "मानानि इति पटलम् \"measures\" इति आख्या मान इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत्र मूल्यम् इति वास्तविकः \"v\" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् इति पटलम् ।", "v NUMERIC"),
     // SQLite's LIKE ignores case; ILIKE is the same match on PostgreSQL.
     ("pg_like_is_ilike", "लेखकेभ्यः नाम \"k%\" इत्यनेन सदृशम् अस्ति इति नियमेन नाम आह्रियताम् ।", "WHERE t1.name ILIKE 'k%'"),
     // PostgreSQL has no datetime(); a timestamp cast is the same value.

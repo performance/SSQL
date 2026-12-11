@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "ssql-lsp"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "ssql-py"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "anyhow",
  "pyo3",
@@ -1089,7 +1089,7 @@ dependencies = [
 
 [[package]]
 name = "ssql_compiler"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "anyhow",
  "chumsky",

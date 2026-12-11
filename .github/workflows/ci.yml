@@ -74,6 +74,10 @@ jobs:
       - name: Artifact versions agree
         run: uv run python3 scripts/bump_version.py --check
 
+      # Retired words and hyphenated Sanskrit must not come back through code, labels or docs.
+      - name: Native text (retired words, hyphens)
+        run: uv run python3 scripts/check_native_text.py
+
       # Both dialects: compile, execute, cross-dialect agreement, golden
       # results, tutorial snippets vs their paired SQL, quizzes, and
       # freshness of committed compiled SQL.

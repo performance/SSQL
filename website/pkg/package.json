@@ -2,7 +2,7 @@
   "name": "ssql-wasm",
   "type": "module",
   "description": "WebAssembly bindings for the SSQL (Samskrtam SQL) compiler, formatter, linter, grammatical analyzer (Adhyeta), and reverse SQL->SSQL transpiler",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "license": "Apache-2.0",
   "files": [
     "ssql_wasm_bg.wasm",

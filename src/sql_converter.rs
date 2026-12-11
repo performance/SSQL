@@ -580,7 +580,7 @@ fn suggest_sanskrit_column(sql_name: &str) -> (String, String, &'static str) {
         _ => {
             let base = ascii_to_sanskrit_stem(sql_name);
             let stem = if base == "दत्त" {
-                "दत्तस्तम्भ".to_string()
+                "अनामक".to_string()
             } else {
                 base
             };
