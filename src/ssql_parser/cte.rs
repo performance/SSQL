@@ -5,7 +5,7 @@ use chumsky::prelude::*;
 use crate::ast::{DqlStatement, Expression, Identifier, ParameterDecl};
 use crate::types::{Vibhakti, Vachana, VibhaktiForm, SymbolType};
 use super::Token;
-use super::common::parse_identifier_prathama;
+use super::common::{parse_declared_name, parse_identifier_prathama};
 use super::ddl::parse_stem_gender_vachana;
 
 pub(crate) fn parse_parameter_decl<'a>() -> impl Parser<'a, &'a [Token], ParameterDecl, extra::Err<Rich<'a, Token>>> + Clone {
@@ -116,7 +116,7 @@ pub(crate) fn parse_var_decl<'a>(
         .delimited_by(just(Token::Yat), just(Token::Iti));
     let value_parser = choice((bare_set_op_value, yat_dql_value, bare_dql_value, expr_parser));
 
-    parse_identifier_prathama()
+    parse_declared_name()
         .then_ignore(just(Token::Iti))
         .then(stem_clause)
         .then_ignore(formula_marker)

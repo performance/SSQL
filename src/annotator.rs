@@ -172,6 +172,31 @@ pub enum TokenType {
 }
 
 /// The main annotator
+/// The collections a source declares, as (stem, gender): its named queries
+/// (`<name> इति आख्या <stem> इति <gender> <number>`) and its tables
+/// (`… इति पटलम् "sql" इति आख्या <stem> …`). A source that does not parse
+/// never reaches the schema, so these are read from the tokens.
+fn declared_collections(tokens: &[LexerToken]) -> Vec<(String, crate::types::Linga)> {
+    let mut named = Vec::new();
+    for (i, w) in tokens.windows(6).enumerate() {
+        let cte = matches!(w[0].token_type, TokenType::Identifier);
+        let table = matches!(w[0].token_type, TokenType::String(_))
+            && i > 0
+            && tokens[i - 1].text == "पटलम्";
+        if !(cte || table) || w[1].text != "इति" || w[2].text != "आख्या" || w[4].text != "इति" {
+            continue;
+        }
+        let gender = match w[5].text.as_str() {
+            "पुंलिङ्गम्" => crate::types::Linga::Masculine,
+            "स्त्रीलिङ्गम्" => crate::types::Linga::Feminine,
+            "नपुंसकलिङ्गम्" => crate::types::Linga::Neuter,
+            _ => continue,
+        };
+        named.push((w[3].text.clone(), gender));
+    }
+    named
+}
+
 pub struct Annotator {
     morphology: MorphologyEngine,
     pub symbol_table: SymbolTable,
@@ -464,27 +489,7 @@ impl Annotator {
         }
         let mut other_forms = std::collections::HashSet::new();
         let mut duals: HashMap<String, Dual> = HashMap::new();
-        // The named queries (CTEs) this source declares, `<name> इति आख्या
-        // <stem> इति <gender> <number>`, are read like tables; so are the
-        // tables it declares (`… इति पटलम् "sql" इति आख्या <stem> …`), since a
-        // source that does not parse never reaches the schema.
-        let mut named: Vec<(String, crate::types::Linga)> = Vec::new();
-        for (i, w) in tokens.windows(6).enumerate() {
-            let cte = matches!(w[0].token_type, TokenType::Identifier);
-            let table = matches!(w[0].token_type, TokenType::String(_))
-                && i > 0
-                && tokens[i - 1].text == "पटलम्";
-            if !(cte || table) || w[1].text != "इति" || w[2].text != "आख्या" || w[4].text != "इति" {
-                continue;
-            }
-            let gender = match w[5].text.as_str() {
-                "पुंलिङ्गम्" => crate::types::Linga::Masculine,
-                "स्त्रीलिङ्गम्" => crate::types::Linga::Feminine,
-                "नपुंसकलिङ्गम्" => crate::types::Linga::Neuter,
-                _ => continue,
-            };
-            named.push((w[3].text.clone(), gender));
-        }
+        let named = declared_collections(tokens);
         let tables = schema
             .tables
             .iter()
@@ -597,10 +602,31 @@ impl Annotator {
     ///
     /// We iterate over all types defined in the Schema and populate the SymbolTable.
     /// We do NOT scan the source tokens for declarations anymore.
-    fn pass1_build_symbol_table(&mut self, _tokens: &[LexerToken], schema: &crate::schema::Schema) -> CompilerResult<()> {
+    fn pass1_build_symbol_table(&mut self, tokens: &[LexerToken], schema: &crate::schema::Schema) -> CompilerResult<()> {
         // Iterate over all tables/views/types in the schema
         for (pratipadika, _type_def) in &schema.tables {
              self.process_schema_entry(pratipadika, schema)?;
+        }
+        // The collections the source itself declares are declined from
+        // their declared stem too, before the schema has them (internal
+        // issue 0012). The compiler's first parse, which registers them, runs
+        // without them; a name read only by its spelling is then a
+        // nominative wherever it stands, and the nominative plural of a
+        // consonant stem is spelled like the genitive singular of its row
+        // (`धनिनः शीर्षकम्`), so that parse failed and nothing was registered.
+        for (stem, gender) in declared_collections(tokens) {
+            if schema.tables.contains_key(&stem) {
+                continue;
+            }
+            for number in [Vachana::Eka, Vachana::Dvi, Vachana::Bahu] {
+                if let Ok(table) = self.morphology.decline_with_gender(&stem, gender, number) {
+                    let mut entry = SymbolEntry::new(stem.clone(), number, gender, 0);
+                    for (vibhakti, form) in table.forms {
+                        entry.add_form(vibhakti, form);
+                    }
+                    self.symbol_table.add_symbol(entry);
+                }
+            }
         }
         // Iterate over all functions in the schema
         for (func_name, _) in &schema.functions {

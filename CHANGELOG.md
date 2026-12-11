@@ -3,6 +3,22 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.5.1 (2026-12-11)
+
+Nothing to change: every source that compiled on 0.5.0 compiles to the same
+SQL.
+
+### Fixed
+
+- **A named query whose name is a consonant stem compiles.** The plural of a
+  consonant stem is spelled like the genitive and ablative singular
+  (`धनिनः`, from `धनिन्`), and such a name was read as a genitive.
+  `धनिनः इति आख्या धनिन् इति पुंलिङ्गम् बहुवचनम् …` failed with "found
+  `आख्या` where `शुद्धम्` was expected". A row's genitive (`धनिनः शीर्षकम्`)
+  and a set operation's branch (`धनिनः च सुलभाः च इत्यनयोः वर्जनम्`) failed
+  as well. Since 0.5.0 every collection is plural, so such names come up more
+  often.
+
 ## 0.5.0 (2026-12-10)
 
 Three things to change, all about the number of a collection (see Changed):

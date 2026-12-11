@@ -18,7 +18,11 @@ use crate::types::{Vachana, Vibhakti, Padam};
 /// - a column's ablative: for every stem but अ it is also the genitive
 ///   singular (`नाम्नः`);
 /// - a column's genitive: the plural can also be the locative singular
-///   (`ग्रामण्याम्`), and a dual table's `-योः` is genitive and locative.
+///   (`ग्रामण्याम्`), and a dual table's `-योः` is genitive and locative;
+/// - a declared name (`<name> इति आख्या`) and a set operation's branch,
+///   nominative: a consonant stem's plural is also its genitive and
+///   ablative singular (`धनिनः`; internal issue 0012). The branch re-reads
+///   only a lone word before its `च`.
 ///
 /// No other slot re-reads its token. The order hides nothing from them, and
 /// a widened slot that a choice tries first can take a word a later

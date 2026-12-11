@@ -442,7 +442,22 @@ pub(crate) fn parse_any_identifier<'a>() -> impl Parser<'a, &'a [Token], Identif
 /// Parse a Prathama identifier (for subjects/parameters)
 
 pub(crate) fn parse_identifier_prathama<'a>() -> impl Parser<'a, &'a [Token], Identifier, extra::Err<Rich<'a, Token>>> + Clone {
-    any().try_map(|tok, span: SimpleSpan| match tok {
+    any().try_map(nominative_identifier)
+}
+
+/// The name a declaration introduces (`<name> इति आख्या …`): a nominative,
+/// re-read as one (internal issue 0012). A collection is plural, and the
+/// nominative plural of a consonant stem is spelled like its genitive and
+/// ablative singular (`धनिनः`, `मरुतः`); once the declaration has given
+/// the stem, the fixed order reads that word as a genitive. Only the
+/// declaration's own name slot re-reads: `इति आख्या` follows it, so no
+/// other alternative can want the word (see `Readings`).
+pub(crate) fn parse_declared_name<'a>() -> impl Parser<'a, &'a [Token], Identifier, extra::Err<Rich<'a, Token>>> + Clone {
+    any().map(|t: Token| t.read_as(Vibhakti::Prathama)).try_map(nominative_identifier)
+}
+
+fn nominative_identifier<'a>(tok: Token, span: SimpleSpan) -> Result<Identifier, Rich<'a, Token>> {
+    match tok {
         Token::Prathama { text, vachana, pratipadika, .. } => Ok(Identifier {
             text: text.clone(),
             vibhakti_form: VibhaktiForm {
@@ -494,7 +509,7 @@ pub(crate) fn parse_identifier_prathama<'a>() -> impl Parser<'a, &'a [Token], Id
              span: Some((span.start(), span.end())),
         }),
         _ => Err(Rich::custom(span, format!("found `{}` where a name in the nominative was expected", tok))),
-    })
+    }
 }
 
 // =============================================================================

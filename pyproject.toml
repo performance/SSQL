@@ -1,6 +1,6 @@
 [project]
 name = "ssql-dev"
-version = "0.5.0"
+version = "0.5.1"
 description = "Development/verification tooling for the SSQL compiler repo (verify_all.py, website/server.py, and friends) - not a distributable package. See ssql-py/ for the published Python bindings."
 readme = "README.md"
 requires-python = ">=3.10"

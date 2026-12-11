@@ -1,7 +1,8 @@
 //! Set operations: UNION/UNION ALL/INTERSECT/EXCEPT (सङ्गमः/सर्वसङ्गमः/सम्मिलनम्/वर्जनम्).
 
 use chumsky::prelude::*;
-use crate::ast::{Statement, Expression, DqlStatement};
+use crate::ast::{Statement, Expression, DqlStatement, Identifier};
+use crate::types::{SymbolType, Vibhakti, VibhaktiForm};
 use super::Token;
 use super::clauses::parse_dql;
 use super::common::parse_atom;
@@ -43,9 +44,34 @@ pub(crate) fn parse_set_operation<'a>(
                 Err(Rich::custom(span, "Bare set-op branch requires an explicit आह्रियताम्"))
             });
 
+        // A branch named by a collection is in the nominative plural, which
+        // for a consonant stem is spelled like its genitive and ablative
+        // singular (`धनिनः`; internal issue 0012). The fixed order reads that
+        // word as a genitive, so a lone word before च with a nominative
+        // reading is re-read as one here. A word whose own reading is the
+        // nominative is left to `parse_atom`, which reads it the same way.
+        let reread_collection = any()
+            .try_map(|tok: Token, span: SimpleSpan| {
+                if matches!(tok, Token::Prathama { .. }) {
+                    return Err(Rich::custom(span, "a nominative is read by parse_atom"));
+                }
+                match tok.read_as(Vibhakti::Prathama) {
+                    Token::Prathama { text, vachana, pratipadika, .. } => Ok(Expression::Identifier(Identifier {
+                        text,
+                        vibhakti_form: VibhaktiForm { vibhakti: Vibhakti::Prathama, vachana, linga: None },
+                        pratipadika,
+                        symbol_type: SymbolType::Column,
+                        span: Some((span.start(), span.end())),
+                    })),
+                    _ => Err(Rich::custom(span, "expected a collection")),
+                }
+            })
+            .then_ignore(just(Token::Cha).rewind());
+
         let item_parser = choice((
             set_op_expr,
             bare_subquery.map(|d| Expression::Subquery(Box::new(d))),
+            reread_collection,
             parse_atom(),
         ));
 
