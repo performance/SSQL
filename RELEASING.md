@@ -96,6 +96,12 @@ PATCH for fixes.
      environment;
    - compile one query with it;
    - confirm that the website badge shows the new version.
+10. Search engines: the Pages deploy sends the pages the push changed to
+    IndexNow (Bing and the engines that share it); its step
+    "Announce changed pages (IndexNow)" says what it sent. For Google,
+    request indexing of the changed pages in Search Console. A new page is
+    added to `SITEMAP_PAGES` in `website/reference_page.py`, so the sitemap
+    and IndexNow both list it.
 
 ## Before 0.3.0
 

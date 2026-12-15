@@ -40,3 +40,13 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      # Tell the IndexNow search engines (Bing and the others that share it)
+      # which pages this push changed, so they recrawl them.
+      - name: Announce changed pages (IndexNow)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/research_preview'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --depth=1 origin "$BEFORE" || true
+          python3 scripts/indexnow.py --changed-since "$BEFORE"
