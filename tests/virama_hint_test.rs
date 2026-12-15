@@ -65,13 +65,11 @@ fn quoted_text_is_never_hinted() {
 }
 
 #[test]
-fn a_name_declared_without_a_virama_is_a_name() {
-    // An alias that ends in अ is a name of its own; using it compiles, and
-    // the hint never turns it into an error.
-    let sql = compile_ssql_with_schema_source(
-        "पुस्तकेभ्यः शीर्षकम् पूरक इति आख्या आह्रियताम् ।",
-        SCHEMA,
-        SQLDialect::SQLite,
-    );
-    assert!(sql.is_ok(), "{:?}", sql);
+fn a_name_without_a_virama_is_judged_by_its_declaration() {
+    // An alias that ends in अ gets no virama hint. Its declaration decides:
+    // the nominative of `पूरक इति पुंलिङ्गम् एकवचनम्` is `पूरकः`.
+    let source = "पुस्तकेभ्यः शीर्षकम् पूरक इति आख्या पूरक इति पुंलिङ्गम् एकवचनम् आह्रियताम् ।";
+    assert!(hints(source).is_empty(), "{:?}", hints(source));
+    let err = compile_ssql_with_schema_source(source, SCHEMA, SQLDialect::SQLite).unwrap_err().to_string();
+    assert!(err.contains("पूरकः"), "{}", err);
 }

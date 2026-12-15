@@ -208,15 +208,15 @@ pub(crate) fn parse_select_item<'a>(
                 // the furthest-error choice over the clause markers' failures.
                 just(Token::Iti)
                     .ignore_then(any().filter(|t| matches!(t, Token::Prathama { .. } | Token::Identifier(_) | Token::StringLit(_))))
-                    .try_map(|tok, span: SimpleSpan| Err::<String, _>(Rich::custom(
+                    .try_map(|tok, span: SimpleSpan| Err::<((String, bool), Option<(crate::ast::Identifier, crate::types::Linga, Vachana)>), _>(Rich::custom(
                         span,
-                        format!("An alias is written `<alias> इति आख्या`: `{} इति आख्या`, not `इति {}`", tok, tok),
+                        format!("An alias is written `<alias> इति आख्या <stem> इति <gender> एकवचनम्`: `{} इति आख्या …`, not `इति {}`", tok, tok),
                     ))),
                 // The alias: `<alias> इति आख्या`, a name or a quoted SQL name,
                 // never a reserved builtin word.
                 choice((
                     any().try_map(|tok, span: SimpleSpan| match tok {
-                        Token::StringLit(s) => Ok(s),
+                        Token::StringLit(s) => Ok((s, false)),
                         _ => Err(Rich::custom(span, "expected a quoted string")),
                     }),
                     any().try_map(|tok, span: SimpleSpan| match tok {
@@ -230,7 +230,7 @@ pub(crate) fn parse_select_item<'a>(
                                     ),
                                 ))
                             } else {
-                                Ok(text)
+                                Ok((text, true))
                             }
                         }
                         _ => Err(Rich::custom(span, super::common::EXPECTED_NAME)),
@@ -238,22 +238,48 @@ pub(crate) fn parse_select_item<'a>(
                 ))
                 .then_ignore(just(Token::Iti))
                 .then_ignore(just(Token::Aakhya))
+                // A Sanskrit name declares its stem, gender and number, as a
+                // named query does; the compiler never guesses them from the
+                // ending (constitution §२.4).
+                .then(super::ddl::parse_stem_gender_vachana(super::common::parse_identifier_prathama()).or_not())
             ))
             .or_not()
         )
         .try_map(|(expr, alias), span| {
-            if let Some(a) = &alias {
-                if crate::reserved_words::is_reserved_builtin(a) {
-                    return Err(Rich::custom(
-                        span,
-                        format!(
-                            "'{}' is a reserved builtin function name and cannot be used as an alias",
-                            a
-                        ),
-                    ));
-                }
+            let Some(((name, is_word), declared)) = alias else {
+                return Ok(crate::ast::SelectItem { expr, alias: None, alias_decl: None });
+            };
+            if crate::reserved_words::is_reserved_builtin(&name) {
+                return Err(Rich::custom(
+                    span,
+                    format!(
+                        "'{}' is a reserved builtin function name and cannot be used as an alias",
+                        name
+                    ),
+                ));
             }
-            Ok(crate::ast::SelectItem { expr, alias })
+            let alias_decl = match (is_word, declared) {
+                (false, None) => None,
+                (false, Some(_)) => return Err(Rich::custom(span, format!(
+                    "\"{}\" is a quoted name, which is not a Sanskrit word, so it declares no stem, gender or number: write `\"{}\" इति आख्या`",
+                    name, name
+                ))),
+                (true, None) => return Err(Rich::custom(span, format!(
+                    "`{} इति आख्या` names a value with a Sanskrit word, so it declares the word's stem, gender and number: `{} इति आख्या <stem> इति <पुंलिङ्गम् / स्त्रीलिङ्गम् / नपुंसकलिङ्गम्> एकवचनम्`",
+                    name, name
+                ))),
+                (true, Some((stem, gender, number))) => {
+                    // A name for a single value is singular (constitution §४).
+                    if number != Vachana::Eka {
+                        return Err(Rich::custom(span, format!(
+                            "`{}` names one value in each row, so it is singular: declare it `एकवचनम्`",
+                            name
+                        )));
+                    }
+                    Some(crate::ast::NameDecl { stem: stem.text, gender, number })
+                }
+            };
+            Ok(crate::ast::SelectItem { expr, alias: Some(name), alias_decl })
         });
 
     // A single optional outer wrap around the WHOLE "expr (इति alias)?"

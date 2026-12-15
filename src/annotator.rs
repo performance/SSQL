@@ -203,7 +203,10 @@ pub fn misplaced_external_value(tokens: &[LexerToken]) -> Option<crate::diagnost
 fn declared_collections(tokens: &[LexerToken]) -> Vec<(String, crate::types::Linga)> {
     let mut named = Vec::new();
     for (i, w) in tokens.windows(6).enumerate() {
-        let cte = matches!(w[0].token_type, TokenType::Identifier);
+        // A named query starts its statement; the same declaration after a
+        // value names that value (an alias) or a function's parameter.
+        let cte = matches!(w[0].token_type, TokenType::Identifier)
+            && (i == 0 || tokens[i - 1].text == "।");
         let table = matches!(w[0].token_type, TokenType::String(_))
             && i > 0
             && tokens[i - 1].text == "पटलम्";

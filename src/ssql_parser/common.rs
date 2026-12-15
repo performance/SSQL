@@ -149,11 +149,18 @@ pub(crate) fn parse_comparison_op<'a>() -> impl Parser<'a, &'a [Token], (BinaryO
 
 /// Parse a simple expression (atom) - no nested expressions
 
-pub(crate) fn parse_atom<'a>() -> impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone {
+/// The clock words: the current moment, date and time.
+pub(crate) fn parse_clock_word<'a>() -> impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone {
     choice((
         just(Token::Samprati).to(Expression::FunctionCall { name: "अद्यतनक्षणः".to_string(), args: vec![], window: None, pronoun_token: None }),
         just(Token::AdyatanaDinankah).to(Expression::FunctionCall { name: "अद्यतनदिनाङ्कः".to_string(), args: vec![], window: None, pronoun_token: None }),
         just(Token::AdyatanaSamayah).to(Expression::FunctionCall { name: "अद्यतनसमयः".to_string(), args: vec![], window: None, pronoun_token: None }),
+    ))
+}
+
+pub(crate) fn parse_atom<'a>() -> impl Parser<'a, &'a [Token], Expression, extra::Err<Rich<'a, Token>>> + Clone {
+    choice((
+        parse_clock_word(),
         parse_literal(),
         parse_field_access(), // Try field access (Shashthi...) first
         parse_identifier_expr(), // Then simple identifier

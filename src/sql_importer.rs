@@ -85,6 +85,8 @@ pub fn import_sql_to_ssql(sql_source: &str, base_schema: &Schema) -> Result<Stri
         aliases: base_schema.aliases.clone(),
         functions: base_schema.functions.clone(),
         udf_params: base_schema.udf_params.clone(),
+        udf_param_names: base_schema.udf_param_names.clone(),
+        udf_genders: base_schema.udf_genders.clone(),
         derived_tables: base_schema.derived_tables.clone(),
         required_columns: base_schema.required_columns.clone(),
     };
@@ -525,6 +527,8 @@ fn transpile_create_table(
         aliases: active_schema.aliases.clone(),
         functions: active_schema.functions.clone(),
         udf_params: active_schema.udf_params.clone(),
+        udf_param_names: active_schema.udf_param_names.clone(),
+        udf_genders: active_schema.udf_genders.clone(),
         derived_tables: active_schema.derived_tables.clone(),
         required_columns: active_schema.required_columns.clone(),
     };

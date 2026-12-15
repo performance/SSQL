@@ -171,16 +171,10 @@ pub fn nonstandard_spellings(source: &str) -> Vec<SpellingNote> {
                     _ => i += 1,
                 }
             }
-        } else if (c == '-' && next == Some('-')) || (c == '/' && next == Some('/')) {
+        } else if c == '/' && next == Some('/') {
             while i < chars.len() && chars[i].1 != '\n' {
                 i += 1;
             }
-        } else if c == '/' && next == Some('*') {
-            i += 2;
-            while i < chars.len() && !(chars[i].1 == '*' && chars.get(i + 1).map(|&(_, n)| n) == Some('/')) {
-                i += 1;
-            }
-            i += 2;
         } else if is_devanagari_letter(c) {
             let start = offset;
             let mut word = String::new();

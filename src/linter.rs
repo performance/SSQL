@@ -7,6 +7,10 @@
 //!   where the standard spelling has `म्` or a class nasal (`शीर्षकं` → <!-- lexicon-allow -->
 //!   `शीर्षकम्`, `संख्या` → `सङ्ख्या`). The compiler reads both spellings the <!-- lexicon-allow -->
 //!   same (internal issue 0002), so this is never a warning.
+//! - `LINT-005 (unordered-limit)`, a warning: a query keeps a number of rows
+//!   (`५ इति मित्या`) without ordering them (`… इति क्रमेण`), so which rows
+//!   it keeps is up to the database and can change from run to run. A query
+//!   inside `विद्यते` is exempt: it asks only whether a row exists.
 //!
 //! LINT-001, LINT-002 and LINT-004 were retired in 0.5.2; their codes are
 //! not reused.
@@ -54,7 +58,140 @@ pub fn lint_ssql_file(path: &Path) -> Result<Vec<LintDiagnostic>> {
 
 /// Lint an SSQL source string and return its style diagnostics.
 pub fn lint_ssql_source(source: &str) -> Vec<LintDiagnostic> {
-    // LINT-003: words in a spelling other than the standard one (a note).
+    let mut diags = spelling_notes(source);
+    diags.extend(unordered_limits(source));
+    diags.sort_by_key(|d| (d.line, d.span.map_or(0, |s| s.0)));
+    diags
+}
+
+/// LINT-005: each query that keeps a number of rows without ordering them.
+/// Source that does not parse gets none; the compiler reports it.
+fn unordered_limits(source: &str) -> Vec<LintDiagnostic> {
+    use crate::ssql_parser::{convert_vibhakti_tokens, Token};
+    let Ok(lexer_tokens) = crate::lexer::tokenize(source) else { return vec![] };
+    let spans: Vec<(usize, usize)> = lexer_tokens.iter().map(|t| (t.position, t.position + t.text.len())).collect();
+    let Ok(mut annotator) = crate::annotator::Annotator::new() else { return vec![] };
+    let Ok(enriched) = annotator.annotate(lexer_tokens, &crate::schema::Schema::default()) else { return vec![] };
+    let tokens = convert_vibhakti_tokens(enriched);
+    // The `मित्या` of each limit, in source order.
+    let mityas: Vec<usize> = tokens.iter().enumerate().filter(|(_, t)| matches!(t, Token::Mitya)).map(|(i, _)| i).collect();
+    if mityas.is_empty() {
+        return vec![];
+    }
+    let Ok(ast) = crate::ssql_parser::parse(tokens) else { return vec![] };
+    // Every limit in source order, and whether its query orders its rows.
+    let mut limits: Vec<(bool, bool)> = Vec::new(); // (ordered, inside `विद्यते`)
+    let statements: Vec<&crate::ast::Statement> = match &ast {
+        crate::ast::AstNode::QueryBatch { statements, .. } => statements.iter().collect(),
+        crate::ast::AstNode::Statement(s) => vec![s],
+    };
+    for stmt in statements {
+        limits_in_statement(stmt, false, &mut limits);
+    }
+    if limits.len() != mityas.len() {
+        // Every limit has its own `मित्या`; if the two disagree, the source
+        // holds a form this walk does not know, and nothing is reported.
+        return vec![];
+    }
+    limits
+        .iter()
+        .zip(&mityas)
+        .filter(|((ordered, in_exists), _)| !ordered && !in_exists)
+        .map(|(_, &i)| {
+            // `<count> इति मित्या`: the count is the word before `इति`.
+            let start = i.checked_sub(2).map_or(spans[i].0, |c| spans[c].0);
+            let end = spans[i].1;
+            let phrase = &source[start..end];
+            LintDiagnostic {
+                code: "LINT-005",
+                line: source[..start].matches('\n').count() + 1,
+                message: format!(
+                    "`{}` keeps that many rows, and nothing orders them first, so which rows the database keeps can change from run to run. Order them before `मित्या` to keep the same rows every time.",
+                    phrase
+                ),
+                suggestion: format!("<attribute> आरोहः इति क्रमेण {}", phrase),
+                severity: LintSeverity::Warning,
+                span: Some((start, end)),
+            }
+        })
+        .collect()
+}
+
+fn limits_in_statement(stmt: &crate::ast::Statement, in_exists: bool, out: &mut Vec<(bool, bool)>) {
+    use crate::ast::{DmlStatement, Statement};
+    match stmt {
+        Statement::Dql(dql) => limits_in_query(dql, in_exists, out),
+        Statement::SetOp(set_op) => set_op.queries.iter().for_each(|q| limits_in_expression(q, in_exists, out)),
+        Statement::VarDecl { value, .. } => limits_in_expression(value, in_exists, out),
+        Statement::Explain(inner) => limits_in_statement(inner, in_exists, out),
+        Statement::Dml(DmlStatement::InsertSelect { query, .. }) => limits_in_query(query, in_exists, out),
+        _ => {}
+    }
+}
+
+/// A query's parts in the order they are written: the source, the joins,
+/// the conditions and grouping, the ordering and the limit, then the
+/// select list.
+fn limits_in_query(dql: &crate::ast::DqlStatement, in_exists: bool, out: &mut Vec<(bool, bool)>) {
+    if let Some(derived) = &dql.source.derived {
+        limits_in_query(derived, in_exists, out);
+    }
+    for join in &dql.joins {
+        if let Some(c) = &join.condition {
+            limits_in_expression(c, in_exists, out);
+        }
+    }
+    if let Some(w) = &dql.where_clause {
+        limits_in_expression(&w.condition, in_exists, out);
+    }
+    if let Some(g) = &dql.group_by {
+        g.expressions.iter().for_each(|e| limits_in_expression(e, in_exists, out));
+    }
+    if let Some(h) = &dql.having {
+        limits_in_expression(&h.condition, in_exists, out);
+    }
+    if dql.limit.is_some() {
+        let ordered = dql.order_by.as_ref().is_some_and(|o| !o.items.is_empty());
+        out.push((ordered, in_exists));
+    }
+    for col in &dql.select.columns {
+        limits_in_expression(&col.expr, in_exists, out);
+    }
+}
+
+fn limits_in_expression(expr: &crate::ast::Expression, in_exists: bool, out: &mut Vec<(bool, bool)>) {
+    use crate::ast::Expression as E;
+    let mut walk = |e: &E| limits_in_expression(e, in_exists, out);
+    match expr {
+        E::Subquery(dql) => limits_in_query(dql, in_exists, out),
+        E::Exists { subquery, .. } => limits_in_query(subquery, true, out),
+        E::SetOp(set_op) => set_op.queries.iter().for_each(walk),
+        E::BinaryOp { left, right, .. } | E::LogicalOp { left, right, .. } | E::SanskritComparison { left, right, .. } => {
+            walk(left);
+            walk(right);
+        }
+        E::FieldAccess { object, .. } => walk(object),
+        E::FunctionCall { args, .. } => args.iter().for_each(walk),
+        E::Aggregate { expr, .. } | E::Cast { expr, .. } | E::NamedArg { value: expr, .. } => walk(expr),
+        E::Between { expr, low, high, .. } => {
+            walk(expr);
+            walk(low);
+            walk(high);
+        }
+        E::Case { cases } => {
+            for arm in cases {
+                if let Some(c) = &arm.condition {
+                    walk(c);
+                }
+                walk(&arm.result);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// LINT-003: words in a spelling other than the standard one (a note).
+fn spelling_notes(source: &str) -> Vec<LintDiagnostic> {
     crate::lexicon::nonstandard_spellings(source)
         .into_iter()
         .map(|note| LintDiagnostic {
@@ -77,7 +214,7 @@ mod tests {
 
     #[test]
     fn spelling_notes_name_each_word_exactly() {
-        let src = "-- संख्या in a comment\nपुस्तकेभ्यः शीर्षकं च मूल्यम् च \"संख्या\" इति आख्या आह्रियेतां ।"; // lexicon-allow
+        let src = "// संख्या in a comment\nपुस्तकेभ्यः शीर्षकं च मूल्यम् च \"संख्या\" इति आख्या आह्रियेतां ।"; // lexicon-allow
         let notes: Vec<_> = lint_ssql_source(src).into_iter().filter(|d| d.code == "LINT-003").collect();
         let words: Vec<&str> = notes.iter().map(|d| &src[d.span.unwrap().0..d.span.unwrap().1]).collect();
         assert_eq!(words, ["शीर्षकं", "आह्रियेतां"]); // lexicon-allow
@@ -85,9 +222,42 @@ mod tests {
         assert_eq!(notes[0].suggestion, "शीर्षकम्");
     }
 
+    fn unordered(src: &str) -> Vec<&str> {
+        lint_ssql_source(src)
+            .into_iter()
+            .filter(|d| d.code == "LINT-005")
+            .map(|d| {
+                assert_eq!(d.severity, LintSeverity::Warning);
+                let (a, b) = d.span.unwrap();
+                &src[a..b]
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_double_dash_comment_is_not_linted() {
-        let src = "-- 20 (old)\nपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।\n-- the end";
+    fn a_limit_without_an_order_is_a_warning() {
+        assert_eq!(unordered("पुस्तकेभ्यः ५ इति मित्या शीर्षकम् आह्रियताम् ।"), ["५ इति मित्या"]);
+        assert!(unordered("पुस्तकेभ्यः सङ्ख्या आरोहः इति क्रमेण ५ इति मित्या २ इति अपसारेण शीर्षकम् आह्रियताम् ।").is_empty());
+    }
+
+    #[test]
+    fn a_named_query_and_a_subquery_are_checked_too() {
+        let named = "प्रथमपुस्तकानि इति आख्या प्रथमपुस्तक इति नपुंसकलिङ्गम् बहुवचनम् पुस्तकेभ्यः ५ इति मित्या शीर्षकम् आह्रियताम् ।\nप्रथमपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।";
+        assert_eq!(unordered(named), ["५ इति मित्या"]);
+        // The outer query is ordered; the one in its condition is not.
+        let nested = "पुस्तकेभ्यः लेखकसङ्ख्या यत् लेखकेभ्यः १ इति मित्या सङ्ख्या आह्रियताम् इति इत्यनया समा अस्ति इति नियमेन सङ्ख्या आरोहः इति क्रमेण ३ इति मित्या शीर्षकम् आह्रियताम् ।";
+        assert_eq!(unordered(nested), ["१ इति मित्या"]);
+    }
+
+    #[test]
+    fn a_limit_inside_vidyate_is_exempt() {
+        // `विद्यते` asks only whether a row exists.
+        assert!(unordered("पुस्तकेभ्यः यत् लेखकेभ्यः १ इति मित्या नाम आह्रियताम् इति विद्यते इति नियमेन शीर्षकम् आह्रियताम् ।").is_empty());
+    }
+
+    #[test]
+    fn a_comment_is_not_linted() {
+        let src = "// 20 (old)\nपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।\n// the end";
         assert!(lint_ssql_source(src).is_empty(), "{:?}", lint_ssql_source(src));
     }
 }

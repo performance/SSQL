@@ -48,7 +48,7 @@ pub fn format_ssql_source(source: &str) -> String {
         prev_was_blank = false;
 
         // Preserve comment-only lines with current block indentation
-        if trimmed.starts_with("//") || trimmed.starts_with("--") {
+        if trimmed.starts_with("//") {
             let indent = if in_ddl_block || in_udf_block || in_dql_continuation {
                 "    "
             } else {

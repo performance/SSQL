@@ -117,25 +117,17 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
             continue;
         }
         
-        // Skip block comments /* ... */
-        if ch == "/" && i + 1 < graphemes.len() && graphemes[i + 1] == "*" {
-            current_pos += graphemes[i].len() + graphemes[i + 1].len();
-            i += 2;
-            while i < graphemes.len() {
-                if graphemes[i] == "*" && i + 1 < graphemes.len() && graphemes[i + 1] == "/" {
-                    current_pos += graphemes[i].len() + graphemes[i + 1].len();
-                    i += 2;
-                    break;
-                }
-                current_pos += graphemes[i].len();
-                i += 1;
-            }
-            continue;
+        // A comment is `//` to the end of the line, the one comment form
+        // (constitution §२.1). SQL's `--` and `/* … */` get a hint.
+        if (ch == "/" && i + 1 < graphemes.len() && graphemes[i + 1] == "*")
+            || (ch == "-" && i + 1 < graphemes.len() && graphemes[i + 1] == "-")
+        {
+            anyhow::bail!(
+                "`{}{}` at byte offset {} does not start a comment in SSQL: a comment is `//`, to the end of the line",
+                ch, graphemes[i + 1], current_pos
+            );
         }
-
-        // Skip single-line comments: `//` and `--` (Constitution §4)
-        let line_comment = (ch == "/" && i + 1 < graphemes.len() && graphemes[i + 1] == "/")
-            || (ch == "-" && i + 1 < graphemes.len() && graphemes[i + 1] == "-");
+        let line_comment = ch == "/" && i + 1 < graphemes.len() && graphemes[i + 1] == "/";
         if line_comment {
             // Skip until end of line
             while i < graphemes.len() && graphemes[i] != "\n" {
@@ -326,6 +318,13 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                 anyhow::bail!(
                     "`{}` at byte offset {} is no longer SSQL: {}. Use `{}`.",
                     text, start_pos, why, use_instead
+                );
+            }
+            // A Latin digit is foreign script inside a name too (0016).
+            if text.chars().any(|c| c.is_ascii_digit()) {
+                anyhow::bail!(
+                    "`{}` at byte offset {} contains a Latin digit; a name is written in Devanagari: write the number as a word, as in `द्वितीयमूल्यम्`",
+                    text, start_pos
                 );
             }
             // The spelling gate (lexicon.rs): no chandrabindu, nukta or `_`,
@@ -656,10 +655,20 @@ mod tests {
     }
 
     #[test]
-    fn double_dash_starts_a_line_comment() {
-        let tokens = tokenize("-- टिप्पणी\nपुस्तकेभ्यः ।").unwrap();
+    fn double_slash_is_the_one_comment_form() {
+        let tokens = tokenize("// टिप्पणी\nपुस्तकेभ्यः ।").unwrap();
         assert_eq!(tokens[0].text, "पुस्तकेभ्यः");
         assert_eq!(tokens.len(), 2);
+        for sql_comment in ["-- टिप्पणी\nपुस्तकेभ्यः ।", "/* टिप्पणी */ पुस्तकेभ्यः ।"] {
+            let err = tokenize(sql_comment).unwrap_err().to_string();
+            assert!(err.contains("a comment is `//`"), "{}", err);
+        }
+    }
+
+    #[test]
+    fn ascii_digit_inside_a_word_is_rejected() {
+        let err = tokenize("पुस्तकेभ्यः मूल्य1 आह्रियताम् ।").unwrap_err().to_string();
+        assert!(err.contains("मूल्य1") && err.contains("Latin digit"), "{}", err);
     }
 
     #[test]

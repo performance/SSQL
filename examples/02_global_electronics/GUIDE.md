@@ -23,7 +23,7 @@ We want to get `category` and the sum of `quantity * unit_price_usd` for categor
   * We join the `products` table using `उत्पादैः सह आदेशस्य उत्पादसङ्ख्या उत्पादस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन`.
   * We group by the product category: `उत्पादस्य वर्गः इति समूहेन`. Note that the group-by clause is placed postfix after the joins.
   * We filter the groups having count > 500: `आदेशस्य सङ्ख्यायाः गणना ५०० इत्यस्याः अधिका अस्ति इति समूहनियमेन`. In SSQL, `समूहनियमेन` is the postfix equivalent of SQL's `HAVING` clause.
-  * The selected fields are the product category (`उत्पादस्य वर्गः`) and the calculated revenue `आदेशस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम् इत्यस्य योगः राजस्वम् इति आख्या`. The dual `इत्यनयोः` takes the two factors and the singular `इत्यस्य` the one product, so no `यत् … इति` group is needed.
+  * The selected fields are the product category (`उत्पादस्य वर्गः`) and the calculated revenue `आदेशस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम् इत्यस्य योगः राजस्वम् इति आख्या राजस्व इति नपुंसकलिङ्गम् एकवचनम्`. The dual `इत्यनयोः` takes the two factors and the singular `इत्यस्य` the one product, so no `यत् … इति` group is needed.
   * Since we select exactly 2 columns, we use the dual fetch verb `आह्रियेताम्`.
 * **Query** (`queries/q1_revenue_by_category.सं`):
   ```sanskrit
@@ -32,7 +32,7 @@ We want to get `category` and the sum of `quantity * unit_price_usd` for categor
       उत्पादस्य वर्गः इति समूहेन
       आदेशस्य सङ्ख्यायाः गणना ५०० इत्यस्याः अधिका अस्ति इति समूहनियमेन
       उत्पादस्य वर्गः च
-      आदेशस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम् इत्यस्य योगः राजस्वम् इति आख्या च
+      आदेशस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम् इत्यस्य योगः राजस्वम् इति आख्या राजस्व इति नपुंसकलिङ्गम् एकवचनम् च
       आह्रियेताम् ।
   ```
 

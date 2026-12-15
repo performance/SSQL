@@ -11,23 +11,27 @@ The function is created with `रच्यताम्`, like every other object
 - **2 parameters (Dvivachana):** `दीयेते` ("both are given")
 - **3+ parameters (Bahuvachana):** `दीयन्ते` ("are given")
 
+The function's name and each parameter are declared as a table's attributes are: `इति आख्या`, then the stem, gender and number (`मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम्`). Each names one value, so each is singular.
+
 At the call site the arguments are supplied with `प्रदाय` ("having supplied").
 
 ```ssql
-द्विगुणितम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
-    मूल्यम् इति वास्तविकः दीयते
+द्विगुणितम् इति शुद्धम् कार्यम् इति आख्या द्विगुणित इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् दीयते
     मूल्यम् च २ च इत्यनयोः गुणनम् इति उत्तरम् प्रतिदीयताम्
 इति कार्यम् ।
 
-न्यूनीकृतम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
-    मूल्यम् इति वास्तविकः च मूल्यह्रासः इति वास्तविकः च दीयेते
+न्यूनीकृतम् इति शुद्धम् कार्यम् इति आख्या न्यूनीकृत इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+    मूल्यह्रासः इति वास्तविकः इति आख्या मूल्यह्रास इति पुंलिङ्गम् एकवचनम् च
+    दीयेते
     मूल्यात् मूल्यह्रासम् विशोध्य अवशिष्टम् इति उत्तरम् प्रतिदीयताम्
 इति कार्यम् ।
 
 पुस्तकेभ्यः
     शीर्षकम् च
-    मूल्यस्य द्विगुणितम् द्विगुणितमूल्यम् इति आख्या च
-    मूल्यम् च १० च प्रदाय न्यूनीकृतम् न्यूनीकृतमूल्यम् इति आख्या च
+    मूल्यस्य द्विगुणितम् द्विगुणितमूल्यम् इति आख्या द्विगुणितमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+    मूल्यम् च १० च प्रदाय न्यूनीकृतम् न्यूनीकृतमूल्यम् इति आख्या न्यूनीकृतमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
 आह्रियन्ताम् ।
 ```
 
@@ -49,7 +53,7 @@ At the call site the arguments are supplied with `प्रदाय` ("having s
   SELECT title, price FROM books WHERE price > 25 ORDER BY price DESC LIMIT 10;
   ```
 - **Canonical Formatter (`--fmt`):** Formats `.सं` files in place with canonical DDL, UDF, and DQL indentation (`ssql_compiler --fmt query.सं`).
-- **Style Linter (`--lint`):** Notes, without failing, each word written with an anusvāra where the standard spelling has `म्` or a class nasal (`LINT-003`). The compiler reads both spellings the same. ASCII numerals, parentheses and a missing daṇḍa `।` are compile errors, which the compiler reports with their place.
+- **Style Linter (`--lint`):** Notes, without failing, each word written with an anusvāra where the standard spelling has `म्` or a class nasal (`LINT-003`). The compiler reads both spellings the same. It warns when a query keeps a number of rows (`५ इति मित्या`) without ordering them (`LINT-005`), since the database may then keep different rows on each run. ASCII numerals, parentheses and a missing daṇḍa `।` are compile errors, which the compiler reports with their place.
 
 ## Next Steps
 

@@ -118,6 +118,23 @@ pub struct MorphologyEngine {
     cache: MorphologyCache,
 }
 
+/// The vowel before the final स् of a सकारान्त stem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SVowel { A, I, U }
+
+/// An अस्/इस्/उस् stem's bases (see `MorphologyEngine::s_stem_bases`).
+struct SStem {
+    /// The stem without स्: मन, हवि, आयु.
+    base: String,
+    vowel: SVowel,
+    /// Before a vowel ending: मनस, हविष, आयुष.
+    before_vowel: String,
+    /// Before भ्: मनो, हविर्, आयुर्.
+    before_bh: String,
+    /// The vowel lengthened: मना, हवी, आयू.
+    long: String,
+}
+
 impl MorphologyEngine {
     pub fn new() -> Result<Self> {
         let cache = MorphologyCache::new()?;
@@ -325,6 +342,12 @@ impl MorphologyEngine {
             });
         }
 
+        // सकारान्त stems: अस्, इस्, उस् (मनस्, हविस्, आयुस्; चन्द्रमस्,
+        // अप्सरस्, दीर्घायुस्).
+        if let Some(bases) = Self::s_stem_bases(stem) {
+            return Ok(Self::decline_s_stem(&bases, linga, vachana));
+        }
+
         // Any other consonant-final stem, or a vowel this engine has no
         // paradigm for, is an error rather than a guessed form.
         let supported = stem.ends_with("िन्") && linga == Linga::Masculine
@@ -333,7 +356,7 @@ impl MorphologyEngine {
             || stem.chars().last().map_or(false, |c| ('\u{0915}'..='\u{0939}').contains(&c));
         if !supported {
             anyhow::bail!(
-                "The declension of stem `{}` ({:?}) is not supported yet; declare an अ-, आ-, इ-, ई-, उ-, ऊ-, ऋ-, इन्- or अन्-stem",
+                "The declension of stem `{}` ({:?}) is not supported yet; declare an अ-, आ-, इ-, ई-, उ-, ऊ-, ऋ-, इन्-, अन्- or अस्/इस्/उस्-stem",
                 stem, linga
             );
         }
@@ -1061,6 +1084,85 @@ impl MorphologyEngine {
         table
     }
 
+    /// The bases of an अस्/इस्/उस् stem, or None for any other stem.
+    fn s_stem_bases(stem: &str) -> Option<SStem> {
+        let base = stem.strip_suffix("स्")?;
+        let last = base.chars().last()?;
+        let vowel = match last {
+            'ि' => SVowel::I,
+            'ु' => SVowel::U,
+            c if ('\u{0915}'..='\u{0939}').contains(&c) => SVowel::A,
+            _ => return None,
+        };
+        // Before a vowel ending the स् stays, and after इ/उ it is ष् (8.3.59).
+        let before_vowel = match vowel {
+            SVowel::A => format!("{}स", base),
+            SVowel::I | SVowel::U => format!("{}ष", base),
+        };
+        // Before भ् the स् is रु (8.2.66); after अ it becomes ओ (6.1.114),
+        // after इ/उ it is र्.
+        let before_bh = match vowel {
+            SVowel::A => format!("{}ो", base),
+            SVowel::I | SVowel::U => format!("{}र्", base),
+        };
+        // The vowel lengthened: the masculine/feminine nominative of an
+        // अस्-stem (6.4.14) and the nasalised neuter plural (7.1.72, 6.4.10).
+        let long = match vowel {
+            SVowel::A => format!("{}ा", base),
+            SVowel::I => format!("{}ी", base.trim_end_matches('ि')),
+            SVowel::U => format!("{}ू", base.trim_end_matches('ु')),
+        };
+        Some(SStem { base: base.to_string(), vowel, before_vowel, before_bh, long })
+    }
+
+    /// An अस्/इस्/उस् stem in one gender and number. The masculine and
+    /// feminine share their endings; the neuter takes the neuter's nominative
+    /// and accusative (मनः, मनसी, मनांसि).
+    fn decline_s_stem(s: &SStem, linga: Linga, vachana: Vachana) -> DeclensionTable {
+        let sibilant = if s.vowel == SVowel::A { "स" } else { "ष" };
+        let v = &s.before_vowel;
+        let bh = &s.before_bh;
+        let neuter = linga == Linga::Neuter;
+        let (nom, acc) = match vachana {
+            Vachana::Eka if neuter => (format!("{}ः", s.base), format!("{}ः", s.base)),
+            // चन्द्रमाः, but दीर्घायुः (only अस् lengthens, 6.4.14).
+            Vachana::Eka if s.vowel == SVowel::A => (format!("{}ः", s.long), format!("{}म्", v)),
+            Vachana::Eka => (format!("{}ः", s.base), format!("{}म्", v)),
+            Vachana::Dvi if neuter => (format!("{}ी", v), format!("{}ी", v)),
+            Vachana::Dvi => (format!("{}ौ", v), format!("{}ौ", v)),
+            Vachana::Bahu if neuter => (format!("{}\u{902}{}ि", s.long, sibilant), format!("{}\u{902}{}ि", s.long, sibilant)),
+            Vachana::Bahu => (format!("{}ः", v), format!("{}ः", v)),
+        };
+        let mut table = DeclensionTable::new(nom.clone(), vachana, linga);
+        table.add(Vibhakti::Prathama, nom);
+        table.add(Vibhakti::Dvitiya, acc);
+        match vachana {
+            Vachana::Eka => {
+                table.add(Vibhakti::Tritiya, format!("{}ा", v));
+                table.add(Vibhakti::Chaturthi, format!("{}े", v));
+                table.add(Vibhakti::Panchami, format!("{}ः", v));
+                table.add(Vibhakti::Shashthi, format!("{}ः", v));
+                table.add(Vibhakti::Saptami, format!("{}ि", v));
+            }
+            Vachana::Dvi => {
+                table.add(Vibhakti::Tritiya, format!("{}भ्याम्", bh));
+                table.add(Vibhakti::Chaturthi, format!("{}भ्याम्", bh));
+                table.add(Vibhakti::Panchami, format!("{}भ्याम्", bh));
+                table.add(Vibhakti::Shashthi, format!("{}ोः", v));
+                table.add(Vibhakti::Saptami, format!("{}ोः", v));
+            }
+            Vachana::Bahu => {
+                table.add(Vibhakti::Tritiya, format!("{}भिः", bh));
+                table.add(Vibhakti::Chaturthi, format!("{}भ्यः", bh));
+                table.add(Vibhakti::Panchami, format!("{}भ्यः", bh));
+                table.add(Vibhakti::Shashthi, format!("{}ाम्", v));
+                // मनःसु, हविःषु (8.3.36 वा शरि; 8.3.59).
+                table.add(Vibhakti::Saptami, format!("{}ः{}ु", s.base, sibilant));
+            }
+        }
+        table
+    }
+
     /// The two bases of a neuter अन्-stem: the strong/middle base (stem
     /// without the final न्, e.g. नाम) and the weak base before a vowel
     /// ending, where the अ of अन् is elided (6.4.134 अल्लोपोऽनः: नाम्न-)
@@ -1357,6 +1459,9 @@ mod tests {
             ("कर्तृ", Linga::Masculine, "कर्तारौ", "कर्तृभ्याम्", "कर्त्रोः"),
             ("नामन्", Linga::Neuter, "नाम्नी", "नामभ्याम्", "नाम्नोः"),
             ("कर्मन्", Linga::Neuter, "कर्मणी", "कर्मभ्याम्", "कर्मणोः"),
+            ("मनस्", Linga::Neuter, "मनसी", "मनोभ्याम्", "मनसोः"),
+            ("हविस्", Linga::Neuter, "हविषी", "हविर्भ्याम्", "हविषोः"),
+            ("चन्द्रमस्", Linga::Masculine, "चन्द्रमसौ", "चन्द्रमोभ्याम्", "चन्द्रमसोः"),
             ("ऋणात्मक", Linga::Masculine, "ऋणात्मकौ", "ऋणात्मकाभ्याम्", "ऋणात्मकयोः"),
             ("ऋणात्मक", Linga::Neuter, "ऋणात्मके", "ऋणात्मकाभ्याम्", "ऋणात्मकयोः"),
             ("ऋणात्मिका", Linga::Feminine, "ऋणात्मिके", "ऋणात्मिकाभ्याम्", "ऋणात्मिकयोः"),
@@ -1602,6 +1707,32 @@ mod tests {
         assert_eq!(paradigm("कर्मन्", Linga::Neuter, Vachana::Bahu)[5], "कर्मणाम्");
         // A compound: the uttarapada's own न blocks the पूर्वपद's र.
         assert_eq!(paradigm("केन्द्रनामन्", Linga::Neuter, Vachana::Eka)[5], "केन्द्रनाम्नः");
+    }
+
+    #[test]
+    fn s_stem_paradigms() {
+        assert_eq!(paradigm("मनस्", Linga::Neuter, Vachana::Eka),
+                   ["मनः", "मनः", "मनसा", "मनसे", "मनसः", "मनसः", "मनसि"]);
+        assert_eq!(paradigm("मनस्", Linga::Neuter, Vachana::Bahu),
+                   ["मनांसि", "मनांसि", "मनोभिः", "मनोभ्यः", "मनोभ्यः", "मनसाम्", "मनःसु"]);
+        assert_eq!(paradigm("हविस्", Linga::Neuter, Vachana::Eka),
+                   ["हविः", "हविः", "हविषा", "हविषे", "हविषः", "हविषः", "हविषि"]);
+        assert_eq!(paradigm("हविस्", Linga::Neuter, Vachana::Bahu),
+                   ["हवींषि", "हवींषि", "हविर्भिः", "हविर्भ्यः", "हविर्भ्यः", "हविषाम्", "हविःषु"]);
+        assert_eq!(paradigm("आयुस्", Linga::Neuter, Vachana::Eka),
+                   ["आयुः", "आयुः", "आयुषा", "आयुषे", "आयुषः", "आयुषः", "आयुषि"]);
+        assert_eq!(paradigm("आयुस्", Linga::Neuter, Vachana::Bahu),
+                   ["आयूंषि", "आयूंषि", "आयुर्भिः", "आयुर्भ्यः", "आयुर्भ्यः", "आयुषाम्", "आयुःषु"]);
+        // A compound keeps the uttarapada's paradigm.
+        assert_eq!(paradigm("मुख्यस्रोतस्", Linga::Neuter, Vachana::Eka)[5], "मुख्यस्रोतसः");
+        // Masculine and feminine: only अस् lengthens in the nominative.
+        assert_eq!(paradigm("चन्द्रमस्", Linga::Masculine, Vachana::Eka),
+                   ["चन्द्रमाः", "चन्द्रमसम्", "चन्द्रमसा", "चन्द्रमसे", "चन्द्रमसः", "चन्द्रमसः", "चन्द्रमसि"]);
+        assert_eq!(paradigm("चन्द्रमस्", Linga::Masculine, Vachana::Bahu),
+                   ["चन्द्रमसः", "चन्द्रमसः", "चन्द्रमोभिः", "चन्द्रमोभ्यः", "चन्द्रमोभ्यः", "चन्द्रमसाम्", "चन्द्रमःसु"]);
+        assert_eq!(paradigm("अप्सरस्", Linga::Feminine, Vachana::Eka)[0], "अप्सराः");
+        assert_eq!(paradigm("दीर्घायुस्", Linga::Masculine, Vachana::Eka),
+                   ["दीर्घायुः", "दीर्घायुषम्", "दीर्घायुषा", "दीर्घायुषे", "दीर्घायुषः", "दीर्घायुषः", "दीर्घायुषि"]);
     }
 
     #[test]

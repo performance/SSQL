@@ -30,8 +30,8 @@ We filter for transaction codes starting with 'C' using `LIKE 'C%'` and sum the 
     * `यस्मिन्` starts a conditional branch (like `WHEN`).
     * `तस्मिन्` defines the result of that branch (like `THEN`).
     * `अन्यस्मिन्` defines the default fallback (like `ELSE`).
-  * We sum this conditional expression: `यत् वरणम् ... इति इत्यस्य योगः प्रत्यावृत्तमात्रा इति आख्या`. The `यत् ... इति` quoting boundaries around the `वरणम्...अन्यस्मिन् ०` expression ensure that `इत्यस्य योगः` binds to the entire CASE expression (`SUM(CASE WHEN ... THEN quantity ELSE 0 END)`) rather than just the `०` in the ELSE branch.
-  * The quantity sold is the same sum over the other transactions, whose code is `सदृशः नास्ति`: `… विक्रीतमात्रा इति आख्या`.
+  * We sum this conditional expression: `यत् वरणम् ... इति इत्यस्य योगः प्रत्यावृत्तमात्रा इति आख्या प्रत्यावृत्तमात्रा इति स्त्रीलिङ्गम् एकवचनम्`. The `यत् ... इति` quoting boundaries around the `वरणम्...अन्यस्मिन् ०` expression ensure that `इत्यस्य योगः` binds to the entire CASE expression (`SUM(CASE WHEN ... THEN quantity ELSE 0 END)`) rather than just the `०` in the ELSE branch.
+  * The quantity sold is the same sum over the other transactions, whose code is `सदृशः नास्ति`: `… विक्रीतमात्रा इति आख्या विक्रीतमात्रा इति स्त्रीलिङ्गम् एकवचनम्`.
   * Since we select exactly 2 columns, we use the dual fetch verb `आह्रियेताम्`.
 * **Query** (`queries/q1_return_rate.सं`):
   ```sanskrit
@@ -39,11 +39,11 @@ We filter for transaction codes starting with 'C' using `LIKE 'C%'` and sum the 
       यत् वरणम्
           यस्मिन् व्यवहारस्य सङ्केतः "C%" इत्यनेन सदृशः अस्ति तस्मिन् ऋणात्मिका व्यवहारस्य मात्रा
           अन्यस्मिन् ० इति
-      इत्यस्य योगः प्रत्यावृत्तमात्रा इति आख्या च
+      इत्यस्य योगः प्रत्यावृत्तमात्रा इति आख्या प्रत्यावृत्तमात्रा इति स्त्रीलिङ्गम् एकवचनम् च
       यत् वरणम्
           यस्मिन् व्यवहारस्य सङ्केतः "C%" इत्यनेन सदृशः नास्ति तस्मिन् व्यवहारस्य मात्रा
           अन्यस्मिन् ० इति
-      इत्यस्य योगः विक्रीतमात्रा इति आख्या च
+      इत्यस्य योगः विक्रीतमात्रा इति आख्या विक्रीतमात्रा इति स्त्रीलिङ्गम् एकवचनम् च
   आह्रियेताम् ।
   ```
 

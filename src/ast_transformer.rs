@@ -559,6 +559,12 @@ impl<'a> AstTransformer<'a> {
                     || self.cte_map.contains_key(&ident.text) 
                     || self.cte_map.contains_key(&ident.pratipadika)) {
                      ident.symbol_type = SymbolType::Variable;
+                     // A named query holding one value is written by the
+                     // name it was declared with (`WITH माध्यमूल्य AS …`),
+                     // whatever case the word that uses it is in.
+                     if !self.cte_map.contains_key(&ident.text) && self.cte_map.contains_key(&ident.pratipadika) {
+                         ident.text = ident.pratipadika.clone();
+                     }
                      return Ok(());
                 }
 

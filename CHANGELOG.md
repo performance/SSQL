@@ -3,6 +3,103 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.6.0 (2026-12-15)
+
+A source written for 0.5.3 may need the changes listed under
+**Breaking**. Each refused form gets a message that names the fix.
+
+### Breaking
+
+- **Every name you give declares its stem, gender and number**, as tables,
+  attributes and named queries already do. This covers a name given in a
+  query's results, a pure function's name, and each of its parameters.
+  Each names one value, so each is singular. A quoted name is the
+  database's own and declares nothing.
+
+  ```
+  before: मूल्यस्य योगः सकलमूल्यम् इति आख्या
+  after:  मूल्यस्य योगः सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम्
+
+  before: द्विगुणितम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+              मूल्यम् इति वास्तविकः दीयते …
+  after:  द्विगुणितम् इति शुद्धम् कार्यम् इति आख्या द्विगुणित इति नपुंसकलिङ्गम् एकवचनम्
+              रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+              मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् दीयते …
+  ```
+
+  Agreement with such a name follows its declaration: a feminine name
+  takes `इत्यस्याः अधिका`. In the examples, the view's result
+  `विक्रीतप्रतयः` is now `विक्रीतप्रतिसङ्ख्या` ("the number of copies
+  sold"), a singular name for one value.
+- **`//` is the one comment form.** SQL's `--` and `/* … */` are refused,
+  with a hint to write `//`.
+
+  ```
+  before: -- the cheap books
+  after:  // the cheap books
+  ```
+- **A name is written wholly in Devanāgarī.** A Latin digit inside a word,
+  as in `मूल्य1`, is refused: write the number as a word.
+
+  ```
+  before: मूल्य1 इति आख्या …
+  after:  द्वितीयमूल्यम् इति आख्या द्वितीयमूल्य इति नपुंसकलिङ्गम् एकवचनम्
+  ```
+- **A pure function's body is pure.** A body that reads the clock, draws a
+  random number, reads a table, combines rows or uses a window is refused.
+  The clock or the number becomes a parameter, and the query gives it:
+
+  ```
+  before: … दीयते अद्यतनक्षणः इति उत्तरम् प्रतिदीयताम् …
+  after:  declare a parameter for the time, and call the function with
+          `अद्यतनक्षणः` as its argument
+  ```
+- `शर्त` and `डेटा` join the words SSQL refuses as foreign: use `नियमः`
+  and `दत्तांशः`.
+
+### Fixed
+
+- `प्ररूपितकालः` (a formatted date) gave SQLite its arguments in the
+  wrong order, so it was empty on every row. It is
+  `strftime(format, date)` now.
+- A one-value named query used inside another named query compiled to a
+  table that does not exist. It compiles to the named query now.
+- A pure function's body without its parameter compiled to invalid SQL,
+  `(5)(t1.price)`; it compiles to `(5)`.
+- A named query holding one value, compared as a value, takes the gender
+  it was declared with.
+
+### Added
+
+- **The quick reference**: the whole language on one page, every form
+  beside its SQL, each with a complete example that compiles for both
+  databases and runs on the University Bookstore. It is
+  `docs/reference/quick-reference.md`, a static page on the site
+  (`reference.html`), and, for AI agents, `llms.txt` and `llms-full.txt`
+  at the site's root. A check in `verify_all.py` keeps every example and
+  its SQL current.
+- **LINT-005**: a limit (`५ इति मित्या`) with no ordering is a warning in
+  the editor, the playground and `--lint`, since which rows the database
+  keeps can change from run to run. The compile still succeeds. A query
+  inside `विद्यते` is exempt.
+- Stems in `-अस्`, `-इस्` and `-उस्` are declined in all three genders
+  and numbers (`मनस्`, `हविस्`, `आयुस्`, `चन्द्रमस्`, `दीर्घायुस्`), so
+  names such as `आयुः` can be declared.
+- The clock words can be given to a pure function as an argument.
+- Language-rules cases for nine built-ins that had none: `आदिखण्डः`,
+  `अन्त्यखण्डः`, `अनावृत्तम्`, `ऊर्ध्वपूर्णाङ्कः`, `वाममार्जनम्`, `दिनम्`,
+  `होरा`, `स्थानम्` and `संयोजनम्` of two attributes.
+
+### Changed
+
+- The constitution is rewritten as a public guide to how SSQL is
+  developed: why SSQL exists, the order of priority, and the scope rule
+  for new constructs. Its articles have native titles.
+- A declaration whose name does not fit its gender says which gender
+  fits, in native terms.
+- The scalar-function example's results are named `सङ्क्षिप्तनाम`,
+  `महावर्णनाम` and `लघुवर्णनाम`.
+
 ## 0.5.3 (2026-12-11)
 
 Nothing to change in a source: every source that compiled on 0.5.2

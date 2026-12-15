@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SSQL Quick Reference • संस्कृतम् SQL 0.6.0</title>
+<meta name="description" content="The whole of SSQL (संस्कृतम् SQL) on one page: every form of the language, its SQL counterpart, and a checked example that compiles to SQLite and PostgreSQL.">
+<meta property="og:title" content="SSQL Quick Reference">
+<meta property="og:description" content="The whole of SSQL (संस्कृतम् SQL) on one page: every form of the language, its SQL counterpart, and a checked example that compiles to SQLite and PostgreSQL.">
+<link rel="canonical" href="https://performance.github.io/SSQL/reference.html">
+<link rel="alternate" type="text/markdown" href="llms-full.txt" title="The quick reference as Markdown">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+:root { color-scheme: light dark; --ink: #2a1d16; --paper: #fffaf2; --accent: #8c2d19;
+  --rule: #e6d8c6; --pane: #f6ecdd; --pane-sql: #eef0f3; --muted: #6b5a4e; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #efe6da; --paper: #1b1512; --accent: #e3835f; --rule: #3a2f28;
+    --pane: #261d18; --pane-sql: #1e2126; --muted: #b3a294; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+  font: 16px/1.6 Inter, "Noto Sans Devanagari", system-ui, sans-serif; }
+.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); max-width: 78rem; margin: 0 auto; }
+nav.contents { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto;
+  padding: 1.5rem 1rem; font-size: .9rem; border-right: 1px solid var(--rule); }
+nav.contents ol { list-style: none; padding: 0; margin: 0; }
+nav.contents a { color: var(--ink); text-decoration: none; display: block; padding: .15rem 0; }
+nav.contents a:hover { color: var(--accent); }
+main { padding: 1.5rem 2rem 4rem; min-width: 0; }
+h1 { color: var(--accent); margin-top: 0; }
+h2 { color: var(--accent); border-bottom: 2px solid var(--rule); padding-bottom: .25rem; margin-top: 2.5rem; }
+a { color: var(--accent); }
+code, pre { font-family: "JetBrains Mono", "Noto Sans Devanagari", ui-monospace, monospace; }
+p code, li code, td code { background: var(--pane); padding: .05rem .3rem; border-radius: 4px; font-size: .92em; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
+th, td { border-bottom: 1px solid var(--rule); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: .5rem; margin: 1rem 0; }
+.pane { border-radius: 8px; padding: .5rem .8rem; overflow-x: auto; }
+.pane.ssql { background: var(--pane); }
+.pane.sql { background: var(--pane-sql); }
+.pane pre { margin: 0; font-size: .88rem; line-height: 1.5; }
+.pane.ssql pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-size: .9rem; }
+@media (max-width: 52rem) { .layout { grid-template-columns: 1fr; }
+  nav.contents { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); } }
+@media print { nav.contents, header.site { display: none; } .layout { display: block; }
+  figure.example, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header class="site"><a href="./">SSQL home and playground</a> • version 0.6.0 •
+<a href="llms-full.txt">this page as Markdown</a></header>
+<div class="layout">
+<nav class="contents" aria-label="Contents"><ol>
+<li><a href="#how-a-statement-reads">How a statement reads</a></li>
+<li><a href="#writing-ssql">Writing SSQL</a></li>
+<li><a href="#basics">Basics</a></li>
+<li><a href="#filtering">Filtering</a></li>
+<li><a href="#aggregation">Aggregation</a></li>
+<li><a href="#arithmetic-and-numbers">Arithmetic and numbers</a></li>
+<li><a href="#text">Text</a></li>
+<li><a href="#dates-and-times">Dates and times</a></li>
+<li><a href="#empty-values-null">Empty values (NULL)</a></li>
+<li><a href="#choosing-a-value-case">Choosing a value (CASE)</a></li>
+<li><a href="#joins">Joins</a></li>
+<li><a href="#subqueries">Subqueries</a></li>
+<li><a href="#named-queries-with">Named queries (WITH)</a></li>
+<li><a href="#combining-results">Combining results</a></li>
+<li><a href="#window-functions">Window functions</a></li>
+<li><a href="#changing-data">Changing data</a></li>
+<li><a href="#defining-tables">Defining tables</a></li>
+<li><a href="#transactions-and-plans">Transactions and plans</a></li>
+<li><a href="#external-values-parameters">External values (parameters)</a></li>
+<li><a href="#pure-functions">Pure functions</a></li>
+<li><a href="#common-patterns">Common patterns</a></li>
+<li><a href="#grammar-at-a-glance">Grammar at a glance</a></li>
+</ol></nav>
+<main>
+<h1 id="ssql-quick-reference">SSQL Quick Reference</h1>
+<p>The whole of SSQL (संस्कृतम् SQL) on one page: every form, with its SQL counterpart and a complete example. SSQL is a relational query language whose every statement is a Samskrutam sentence; it compiles to SQL for SQLite and PostgreSQL.</p>
+<p>Every example below runs on the University Bookstore database (<code>examples/university_bookstore/SAMSQL/schema.सं</code>). The SQL under each example is what the compiler writes for SQLite. A check (<code>scripts/check_quick_reference.py</code>) compiles every example for both databases, runs it, and confirms that every form in the tables appears in an example.</p>
+<ul>
+<li>Playground: <a href="https://performance.github.io/SSQL/">https://performance.github.io/SSQL/</a></li>
+<li>Constitution (the design principles): <a href="https://github.com/performance/SSQL/blob/research_preview/docs/reference/constitution.md">constitution.md</a></li>
+<li>Tutorials: <a href="https://github.com/performance/SSQL/blob/research_preview/docs/tutorials/ssql-for-sql-developers/01-introduction.md">SSQL for SQL developers</a></li>
+</ul>
+<h2 id="how-a-statement-reads">How a statement reads</h2>
+<p>A query is a polite instruction in the passive imperative: "from the books, let the title be fetched". Each clause is marked by its case ending, and the clauses come in this order, which is close to the order the database runs them:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Step</th><th>SQL</th><th>SSQL</th><th>Case</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>FROM books</code></td><td><code>पुस्तकेभ्यः</code></td><td>ablative: the source</td></tr>
+<tr><td>2</td><td><code>JOIN … ON …</code></td><td><code>लेखकैः सह … इति मेलनेन</code></td><td>instrumental + <code>सह</code></td></tr>
+<tr><td>3</td><td><code>WHERE …</code></td><td><code>… इति नियमेन</code></td><td>instrumental: "by the rule"</td></tr>
+<tr><td>4</td><td><code>GROUP BY …</code></td><td><code>… इति समूहेन</code></td><td>instrumental: "by the group"</td></tr>
+<tr><td>5</td><td><code>HAVING …</code></td><td><code>… इति समूहनियमेन</code></td><td>instrumental: "by the group rule"</td></tr>
+<tr><td>6</td><td><code>ORDER BY …</code></td><td><code>… इति क्रमेण</code></td><td>instrumental: "by the order"</td></tr>
+<tr><td>7</td><td><code>LIMIT n</code></td><td><code>५ इति मित्या</code></td><td>instrumental: "by the measure"</td></tr>
+<tr><td>8</td><td><code>SELECT …</code></td><td><code>लेखकस्य नाम च पङ्क्तीनाम् गणना च</code></td><td>nominative: what is fetched</td></tr>
+<tr><td>9</td><td>(end)</td><td><code>आह्रियेताम् ।</code></td><td>the verb, then the daṇḍa</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    लेखकैः सह पुस्तकस्य लेखकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
+    पुस्तकस्य मूल्यम् १० इत्यस्मात् अधिकम् अस्ति इति नियमेन
+    लेखकस्य नाम इति समूहेन
+    पङ्क्तीनाम् गणना १ इत्यस्याः अधिका अस्ति इति समूहनियमेन
+    लेखकस्य नाम आरोहः इति क्रमेण
+    ५ इति मित्या
+    लेखकस्य नाम च पङ्क्तीनाम् गणना च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t2.name,
+    COUNT(*)
+FROM
+    books t1
+JOIN authors t2 ON t1.author_id = t2.id
+WHERE
+    t1.price &gt; 10
+GROUP BY t2.name
+HAVING COUNT(*) &gt; 1
+ORDER BY t2.name ASC NULLS LAST
+LIMIT 5;</code></pre></div>
+</figure>
+<h2 id="writing-ssql">Writing SSQL</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>;</code></td><td><code>।</code></td><td>every statement ends with the daṇḍa</td></tr>
+<tr><td><code>-- note</code></td><td><code>// note</code></td><td>a comment runs to the end of the line</td></tr>
+<tr><td><code>20</code>, <code>0.9</code></td><td><code>२०</code>, <code>०.९</code></td><td>Devanāgarī numerals</td></tr>
+<tr><td><code>-5</code></td><td><code>-५</code></td><td>the sign of a negative constant</td></tr>
+<tr><td><code>&#x27;text&#x27;</code></td><td><code>&quot;text&quot;</code></td><td>a text value, in any script</td></tr>
+<tr><td><code>a, b, c</code></td><td><code>शीर्षकम् च मूल्यम् च भाषा च</code></td><td>every item of a list takes <code>च</code>, the last one too</td></tr>
+<tr><td><code>SELECT a</code> / <code>a, b</code> / <code>a, b, c</code></td><td><code>आह्रियताम्</code> / <code>आह्रियेताम्</code> / <code>आह्रियन्ताम्</code></td><td>the verb agrees with the number of items: one, two, three or more</td></tr>
+<tr><td><code>(a OR b) AND c</code></td><td><code>यत् … वा … वा इति च … च</code></td><td><code>यत् … इति</code> groups words where grouping changes the meaning</td></tr>
+</tbody></table></div>
+<p>A name is written in Devanāgarī. Parentheses, commas, semicolons, Latin digits, underscores and hyphens are refused, and the compiler shows the SSQL way to write each one.</p>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>// The three verbs: one, two and three things fetched.
+पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।
+पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् ।
+पुस्तकेभ्यः शीर्षकम् च मूल्यम् च भाषा च आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1;
+
+SELECT
+    t2.title,
+    t2.price
+FROM
+    books t2;
+
+SELECT
+    t3.title,
+    t3.price,
+    t3.language
+FROM
+    books t3;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यम् ०.९ इत्यस्मात् अधिकम् अस्ति च मूल्यम् -५ इत्यस्मात् अधिकम् अस्ति च भाषा &quot;Sanskrit&quot; इत्यनया समा अस्ति च इति नियमेन
+    शीर्षकम् च मूल्यम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t1.price
+FROM
+    books t1
+WHERE
+    ((t1.price &gt; 0.9 AND t1.price &gt; -5) AND t1.language = &#x27;Sanskrit&#x27;);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    यत् भाषा &quot;Sanskrit&quot; इत्यनया समा अस्ति वा भाषा &quot;Hindi&quot; इत्यनया समा अस्ति वा इति च
+    मूल्यम् २० इत्यस्मात् न्यूनम् अस्ति च
+    इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    ((t1.language = &#x27;Sanskrit&#x27; OR t1.language = &#x27;Hindi&#x27;) AND t1.price &lt; 20);</code></pre></div>
+</figure>
+<h2 id="basics">Basics</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>SELECT title FROM books</code></td><td><code>पुस्तकेभ्यः शीर्षकम् आह्रियताम्</code></td><td>the table in the ablative plural</td></tr>
+<tr><td><code>SELECT *</code></td><td><code>सर्वम् आह्रियताम्</code></td><td>"let everything be fetched"</td></tr>
+<tr><td><code>SELECT DISTINCT language</code></td><td><code>पुनरुक्तिम् विना भाषा</code></td><td>"without repetition", before the select list</td></tr>
+<tr><td><code>price AS full_price</code></td><td><code>मूल्यम् पूर्णमूल्यम् इति आख्या पूर्णमूल्य इति नपुंसकलिङ्गम् एकवचनम्</code></td><td>a new name declares its stem, gender and number</td></tr>
+<tr><td><code>price AS &quot;full_price&quot;</code></td><td><code>मूल्यम् &quot;full_price&quot; इति आख्या</code></td><td>a quoted name is the database's own, and declares nothing</td></tr>
+<tr><td><code>ORDER BY price</code></td><td><code>मूल्यम् आरोहः इति क्रमेण</code></td><td>ascending</td></tr>
+<tr><td><code>ORDER BY price DESC</code></td><td><code>मूल्यम् अवरोहः इति क्रमेण</code></td><td>descending</td></tr>
+<tr><td><code>ORDER BY a, b DESC</code></td><td><code>भाषा आरोहः च मूल्यम् अवरोहः च इति क्रमेण</code></td><td>several keys</td></tr>
+<tr><td><code>LIMIT 5</code></td><td><code>५ इति मित्या</code></td><td>after the ordering</td></tr>
+<tr><td><code>LIMIT 5 OFFSET 10</code></td><td><code>५ इति मित्या १० इति अपसारेण</code></td><td>"setting ten aside"</td></tr>
+<tr><td><code>books.title</code></td><td><code>पुस्तकस्य शीर्षकम्</code></td><td>the table in the genitive singular</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः सर्वम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    *
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः पुनरुक्तिम् विना भाषा आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT DISTINCT
+    t1.language
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    भाषा आरोहः च मूल्यम् अवरोहः च इति क्रमेण
+    ५ इति मित्या १० इति अपसारेण
+    पुस्तकस्य शीर्षकम् च
+    मूल्यम् पूर्णमूल्यम् इति आख्या पूर्णमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t1.price AS पूर्णमूल्यम्
+FROM
+    books t1
+ORDER BY t1.language ASC NULLS LAST, t1.price DESC NULLS LAST
+LIMIT 5 OFFSET 10;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः मूल्यम् आरोहः इति क्रमेण ५ इति मित्या शीर्षकम् च मूल्यम् &quot;full_price&quot; इति आख्या च आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t1.price AS full_price
+FROM
+    books t1
+ORDER BY t1.price ASC NULLS LAST
+LIMIT 5;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः मूल्यम् अवरोहः इति क्रमेण ५ इति मित्या शीर्षकम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+ORDER BY t1.price DESC NULLS LAST
+LIMIT 5;</code></pre></div>
+</figure>
+<h2 id="filtering">Filtering</h2>
+<p>The comparison word and its pronoun agree with the attribute compared: <code>मूल्यम्</code> is neuter (<code>इत्यस्मात् अधिकम्</code>), <code>भाषा</code> feminine (<code>इत्यस्याः अधिका</code>), <code>भण्डारः</code> masculine (<code>इत्यस्मात् अधिकः</code>).</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>price = 20</code></td><td><code>मूल्यम् २० इत्यनेन समम् अस्ति</code></td><td>"is equal to this"</td></tr>
+<tr><td><code>price &lt;&gt; 30</code></td><td><code>मूल्यम् ३० इत्यनेन समम् नास्ति</code></td><td><code>नास्ति</code> negates</td></tr>
+<tr><td><code>price &gt; 50</code></td><td><code>मूल्यम् ५० इत्यस्मात् अधिकम् अस्ति</code></td><td>the ablative of comparison</td></tr>
+<tr><td><code>price &lt; 20</code></td><td><code>मूल्यम् २० इत्यस्मात् न्यूनम् अस्ति</code></td><td></td></tr>
+<tr><td><code>price &gt;= 20</code></td><td><code>मूल्यम् २० इत्यस्मात् न्यूनम् नास्ति</code></td><td>"is not less than"</td></tr>
+<tr><td><code>price &lt;= 50</code></td><td><code>मूल्यम् ५० इत्यस्मात् अधिकम् नास्ति</code></td><td>"is not more than"</td></tr>
+<tr><td><code>language = &#x27;Hindi&#x27;</code></td><td><code>भाषा &quot;Hindi&quot; इत्यनया समा अस्ति</code></td><td>feminine: <code>इत्यनया समा</code></td></tr>
+<tr><td><code>quantity &gt; 3</code></td><td><code>भण्डारः ३ इत्यस्मात् अधिकः अस्ति</code></td><td>masculine: <code>अधिकः</code></td></tr>
+<tr><td><code>price BETWEEN 10 AND 30</code></td><td><code>मूल्यम् १० च ३० च इत्यनयोः मध्ये अस्ति</code></td><td>both bounds included; <code>नास्ति</code> for NOT BETWEEN</td></tr>
+<tr><td><code>language IN (&#x27;a&#x27;, &#x27;b&#x27;, &#x27;c&#x27;)</code></td><td><code>भाषा &quot;Sanskrit&quot; च &quot;Hindi&quot; च &quot;Tamil&quot; च इत्यासु अस्ति</code></td><td><code>इत्येषु</code> (masculine, neuter), <code>इत्यासु</code> (feminine), <code>इत्यनयोः</code> (two values)</td></tr>
+<tr><td><code>title LIKE &#x27;A%&#x27;</code></td><td><code>शीर्षकम् &quot;A%&quot; इत्यनेन सदृशम् अस्ति</code></td><td><code>सदृशः</code> / <code>सदृशी</code> / <code>सदृशम्</code></td></tr>
+<tr><td><code>genre IS NULL</code></td><td><code>विधा रिक्ता अस्ति</code></td><td>"is empty"</td></tr>
+<tr><td><code>genre IS NOT NULL</code></td><td><code>विधा रिक्ता नास्ति</code></td><td></td></tr>
+<tr><td><code>a AND b</code></td><td><code>… अस्ति च … अस्ति च इति नियमेन</code></td><td>every condition takes <code>च</code></td></tr>
+<tr><td><code>a OR b</code></td><td><code>… अस्ति वा … अस्ति वा इति नियमेन</code></td><td>every condition takes <code>वा</code></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः मूल्यम् २० इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.price = 20;</code></pre></div>
+</figure>
+<p>The cheap books and the dear ones:</p>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यम् २० इत्यस्मात् न्यूनम् अस्ति वा मूल्यम् ५० इत्यस्मात् अधिकम् अस्ति वा इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    (t1.price &lt; 20 OR t1.price &gt; 50);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यम् २० इत्यस्मात् न्यूनम् नास्ति च
+    मूल्यम् ५० इत्यस्मात् अधिकम् नास्ति च
+    मूल्यम् ३० इत्यनेन समम् नास्ति च
+    शीर्षकम् &quot;A%&quot; इत्यनेन सदृशम् अस्ति च
+    इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    (((t1.price &gt;= 20 AND t1.price &lt;= 50) AND t1.price &lt;&gt; 30) AND t1.title LIKE &#x27;A%&#x27;);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यम् १० च ३० च इत्यनयोः मध्ये अस्ति च
+    भाषा &quot;Sanskrit&quot; च &quot;Hindi&quot; च &quot;Tamil&quot; च इत्यासु अस्ति च
+    विधा रिक्ता नास्ति च
+    इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    ((t1.price BETWEEN 10 AND 30 AND t1.language IN (&#x27;Sanskrit&#x27;, &#x27;Hindi&#x27;, &#x27;Tamil&#x27;)) AND t1.genre IS NOT NULL);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    भाषा &quot;Hindi&quot; इत्यनया समा अस्ति च
+    विधा रिक्ता अस्ति च
+    इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    (t1.language = &#x27;Hindi&#x27; AND t1.genre IS NULL);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>वस्तुसूचीभ्यः भण्डारः ३ इत्यस्मात् अधिकः अस्ति इति नियमेन पुस्तकसङ्ख्या आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.book_id
+FROM
+    inventory t1
+WHERE
+    t1.quantity &gt; 3;</code></pre></div>
+</figure>
+<h2 id="aggregation">Aggregation</h2>
+<p>An aggregate takes what it works on in the genitive: <code>मूल्यस्य योगः</code>, "the sum of the price".</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>COUNT(*)</code></td><td><code>पङ्क्तीनाम् गणना</code></td><td>"the count of the rows"</td></tr>
+<tr><td><code>COUNT(genre)</code></td><td><code>विधायाः गणना</code></td><td>the rows where it is not empty</td></tr>
+<tr><td><code>COUNT(DISTINCT language)</code></td><td><code>विशिष्टायाः भाषायाः गणना</code></td><td>"of the distinct language"</td></tr>
+<tr><td><code>SUM(price)</code></td><td><code>मूल्यस्य योगः</code></td><td></td></tr>
+<tr><td><code>AVG(price)</code></td><td><code>मूल्यस्य माध्यम्</code></td><td></td></tr>
+<tr><td><code>MAX(price)</code></td><td><code>मूल्यस्य महत्तमम्</code></td><td></td></tr>
+<tr><td><code>MIN(price)</code></td><td><code>मूल्यस्य लघुतमम्</code></td><td></td></tr>
+<tr><td><code>GROUP BY language</code></td><td><code>भाषा इति समूहेन</code></td><td></td></tr>
+<tr><td><code>HAVING COUNT(*) &gt; 1</code></td><td><code>पङ्क्तीनाम् गणना १ इत्यस्याः अधिका अस्ति इति समूहनियमेन</code></td><td><code>गणना</code> is feminine, <code>योगः</code> masculine, the rest neuter</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    पङ्क्तीनाम् गणना च
+    विधायाः गणना च
+    विशिष्टायाः भाषायाः गणना च
+    मूल्यस्य योगः च
+    मूल्यस्य माध्यम् च
+    मूल्यस्य महत्तमम् च
+    मूल्यस्य लघुतमम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    COUNT(*),
+    COUNT(t1.genre),
+    COUNT(DISTINCT t1.language),
+    SUM(t1.price),
+    AVG(t1.price),
+    MAX(t1.price),
+    MIN(t1.price)
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    भाषा इति समूहेन
+    पङ्क्तीनाम् गणना १ इत्यस्याः अधिका अस्ति इति समूहनियमेन
+    भाषा च
+    पङ्क्तीनाम् गणना पुस्तकगणना इति आख्या पुस्तकगणना इति स्त्रीलिङ्गम् एकवचनम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.language,
+    COUNT(*) AS पुस्तकगणना
+FROM
+    books t1
+GROUP BY t1.language
+HAVING COUNT(*) &gt; 1;</code></pre></div>
+</figure>
+<h2 id="arithmetic-and-numbers">Arithmetic and numbers</h2>
+<p>A result takes the case of the slot it fills, and the cases alone show how a compound expression nests: <code>मूल्यम् च २ च इत्यनयोः योगात् १ विशोध्य अवशिष्टम्</code> is <code>(price + 2) - 1</code>.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>price + 2</code></td><td><code>मूल्यम् च २ च इत्यनयोः योगः</code></td><td>three or more operands: <code>इत्येषाम्</code></td></tr>
+<tr><td><code>price * 2</code></td><td><code>मूल्यम् च २ च इत्यनयोः गुणनम्</code></td><td></td></tr>
+<tr><td><code>price - 5</code></td><td><code>मूल्यात् ५ विशोध्य अवशिष्टम्</code></td><td>"having subtracted 5 from the price, the remainder"</td></tr>
+<tr><td><code>price / 2</code></td><td><code>मूल्यम् २ विभज्य लब्धम्</code></td><td>"having divided the price by 2, the quotient"</td></tr>
+<tr><td><code>(price + 2) - 1</code></td><td><code>मूल्यम् च २ च इत्यनयोः योगात् १ विशोध्य अवशिष्टम्</code></td><td>the sum, in the ablative</td></tr>
+<tr><td><code>-price</code></td><td><code>ऋणात्मकम् मूल्यम्</code></td><td>agrees with the attribute</td></tr>
+<tr><td><code>price % 3</code></td><td><code>मूल्यस्य ३ इत्यनेन शेषः</code></td><td>a further operand in the instrumental</td></tr>
+<tr><td><code>price DIV 2</code></td><td><code>मूल्यस्य २ इत्यनेन पूर्णलब्धिः</code></td><td>the whole quotient</td></tr>
+<tr><td><code>POWER(price, 2)</code></td><td><code>मूल्यस्य २ इत्यनेन घातः</code></td><td></td></tr>
+<tr><td><code>ROUND(price, 1)</code></td><td><code>मूल्यस्य १ इत्यनेन सन्निकटनम्</code></td><td></td></tr>
+<tr><td><code>ABS(x)</code></td><td><code>मूल्यस्य निरपेक्षमानम्</code></td><td></td></tr>
+<tr><td><code>CEIL(x)</code> / <code>FLOOR(x)</code></td><td><code>मूल्यस्य ऊर्ध्वपूर्णाङ्कः</code> / <code>मूल्यस्य अधःपूर्णाङ्कः</code></td><td></td></tr>
+<tr><td><code>SQRT(x)</code></td><td><code>मूल्यस्य वर्गमूलम्</code></td><td></td></tr>
+<tr><td><code>EXP(x)</code> / <code>LN(x)</code> / <code>LOG(x)</code></td><td><code>मूल्यस्य घाताङ्कः</code> / <code>मूल्यस्य प्राकृतिकलघुगणकः</code> / <code>मूल्यस्य लघुगणकः</code></td><td></td></tr>
+<tr><td><code>SIGN(x)</code></td><td><code>मूल्यस्य धनर्णचिह्नम्</code></td><td></td></tr>
+<tr><td><code>SIN(x)</code>, <code>COS(x)</code>, <code>TAN(x)</code></td><td><code>मूल्यस्य ज्या</code> / <code>मूल्यस्य कोज्या</code> / <code>मूल्यस्य स्पर्शज्या</code></td><td>also <code>चापज्या</code> (asin), <code>कोणांशः</code> (degrees), <code>चापमानम्</code> (radians)</td></tr>
+<tr><td><code>RANDOM()</code></td><td><code>यादृच्छिकः</code></td><td>a number from 0 to 1</td></tr>
+<tr><td><code>CAST(price AS INTEGER)</code></td><td><code>मूल्यस्य पूर्णाङ्करूपेण परिणामः</code></td><td>also <code>वाक्यरूपेण</code> (text), <code>वास्तविकरूपेण</code> (real), <code>दिनाङ्करूपेण</code> (date)</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यम् च २ च इत्यनयोः योगः च
+    मूल्यम् च २ च इत्यनयोः गुणनम् च
+    मूल्यात् ५ विशोध्य अवशिष्टम् च
+    मूल्यम् २ विभज्य लब्धम् च
+    मूल्यम् च २ च इत्यनयोः योगात् १ विशोध्य अवशिष्टम् च
+    ऋणात्मकम् मूल्यम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.price + 2,
+    t1.price * 2,
+    t1.price - 5,
+    t1.price / 2,
+    t1.price + 2 - 1,
+    (-(t1.price))
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यस्य ३ इत्यनेन शेषः च
+    मूल्यस्य २ इत्यनेन पूर्णलब्धिः च
+    मूल्यस्य २ इत्यनेन घातः च
+    मूल्यस्य १ इत्यनेन सन्निकटनम् च
+    मूल्यस्य निरपेक्षमानम् च
+    मूल्यस्य ऊर्ध्वपूर्णाङ्कः च
+    मूल्यस्य अधःपूर्णाङ्कः च
+    मूल्यस्य वर्गमूलम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    mod(t1.price, 3),
+    CAST((t1.price) / (2) AS INTEGER),
+    power(t1.price, 2),
+    round(t1.price, 1),
+    abs(t1.price),
+    ceil(t1.price),
+    floor(t1.price),
+    sqrt(t1.price)
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यस्य घाताङ्कः च
+    मूल्यस्य प्राकृतिकलघुगणकः च
+    मूल्यस्य लघुगणकः च
+    मूल्यस्य धनर्णचिह्नम् च
+    मूल्यस्य ज्या च
+    मूल्यस्य कोज्या च
+    मूल्यस्य स्पर्शज्या च
+    यादृच्छिकः च
+    मूल्यस्य पूर्णाङ्करूपेण परिणामः च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    exp(t1.price),
+    ln(t1.price),
+    log(t1.price),
+    sign(t1.price),
+    sin(t1.price),
+    cos(t1.price),
+    tan(t1.price),
+    (abs(random()) / 9223372036854775807.0),
+    CAST(t1.price AS INTEGER)
+FROM
+    books t1;</code></pre></div>
+</figure>
+<h2 id="text">Text</h2>
+<p><code>खण्डः</code> and <code>स्थानम्</code> take the text in the locative ("in the title").</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>UPPER(title)</code> / <code>LOWER(title)</code></td><td><code>शीर्षकस्य महावर्णरूपम्</code> / <code>शीर्षकस्य लघुवर्णरूपम्</code></td><td>"the capital-letter form"</td></tr>
+<tr><td><code>LENGTH(title)</code></td><td><code>शीर्षकस्य दैर्घ्यम्</code></td><td></td></tr>
+<tr><td><code>TRIM(title)</code></td><td><code>शीर्षकस्य मार्जनम्</code></td><td>also <code>वाममार्जनम्</code> (LTRIM), <code>दक्षिणमार्जनम्</code> (RTRIM)</td></tr>
+<tr><td><code>SUBSTR(title, 1, 3)</code></td><td><code>शीर्षके १ स्थानात् आरभ्य ३ वर्णानाम् खण्डः</code></td><td>"in the title, beginning at place 1, a piece of 3 letters"</td></tr>
+<tr><td><code>LEFT(title, 3)</code> / <code>RIGHT(title, 3)</code></td><td><code>शीर्षकस्य ३ इत्यनेन आदिखण्डः</code> / <code>शीर्षकस्य ३ इत्यनेन अन्त्यखण्डः</code></td><td></td></tr>
+<tr><td><code>INSTR(title, &#x27;a&#x27;)</code></td><td><code>शीर्षके &quot;a&quot; इत्यस्य स्थानम्</code></td><td>"the place of 'a' in the title"; 0 when absent</td></tr>
+<tr><td><code>title || language</code></td><td><code>शीर्षकस्य भाषया संयोजनम्</code></td><td>"the joining of the title with the language"</td></tr>
+<tr><td><code>title || &#x27; - &#x27; || language</code></td><td><code>शीर्षकस्य &quot; - &quot; इत्यनेन भाषया संयोजनम्</code></td><td>more parts, each in the instrumental</td></tr>
+<tr><td><code>REPLACE(title, &#x27;a&#x27;, &#x27;o&#x27;)</code></td><td><code>शीर्षकस्य &quot;a&quot; इत्यस्य &quot;o&quot; इत्यनेन प्रतिस्थापनम्</code></td><td>what is replaced, in the genitive</td></tr>
+<tr><td><code>INITCAP(title)</code></td><td><code>शीर्षकस्य आद्यमहावर्णरूपम्</code></td><td>PostgreSQL only</td></tr>
+<tr><td><code>REVERSE(title)</code></td><td><code>शीर्षकस्य विपरीतम्</code></td><td>PostgreSQL only</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    शीर्षकस्य महावर्णरूपम् च
+    शीर्षकस्य लघुवर्णरूपम् च
+    शीर्षकस्य दैर्घ्यम् च
+    शीर्षकस्य मार्जनम् च
+    शीर्षके १ स्थानात् आरभ्य ३ वर्णानाम् खण्डः च
+    शीर्षकस्य ३ इत्यनेन आदिखण्डः च
+    शीर्षकस्य ३ इत्यनेन अन्त्यखण्डः च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    upper(t1.title),
+    lower(t1.title),
+    length(t1.title),
+    trim(t1.title),
+    substr(t1.title, 1, 3),
+    substr(t1.title, 1, 3),
+    substr(t1.title, -(3))
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    शीर्षके &quot;a&quot; इत्यस्य स्थानम् च
+    शीर्षकस्य भाषया संयोजनम् च
+    शीर्षकस्य &quot; - &quot; इत्यनेन भाषया संयोजनम् च
+    शीर्षकस्य &quot;a&quot; इत्यस्य &quot;o&quot; इत्यनेन प्रतिस्थापनम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    instr(t1.title, &#x27;a&#x27;),
+    concat(t1.title, t1.language),
+    concat(t1.title, &#x27; - &#x27;, t1.language),
+    replace(t1.title, &#x27;a&#x27;, &#x27;o&#x27;)
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>// PostgreSQL only
+पुस्तकेभ्यः शीर्षकस्य आद्यमहावर्णरूपम् च शीर्षकस्य विपरीतम् च आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">PostgreSQL</span><pre><code>SELECT
+    initcap(t1.title),
+    reverse(CAST(t1.title AS TEXT))
+FROM
+    books t1;</code></pre></div>
+</figure>
+<h2 id="dates-and-times">Dates and times</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>CURRENT_DATE</code></td><td><code>अद्यतनदिनाङ्कः</code></td><td>in UTC</td></tr>
+<tr><td><code>CURRENT_TIMESTAMP</code></td><td><code>अद्यतनक्षणः</code></td><td>in UTC, to the second</td></tr>
+<tr><td><code>CURRENT_TIME</code></td><td><code>अद्यतनसमयः</code></td><td></td></tr>
+<tr><td><code>EXTRACT(YEAR FROM d)</code></td><td><code>विक्रयणदिनाङ्कस्य वर्षम्</code></td><td>an integer</td></tr>
+<tr><td><code>EXTRACT(MONTH FROM d)</code></td><td><code>विक्रयणदिनाङ्कस्य मासः</code></td><td></td></tr>
+<tr><td><code>EXTRACT(DAY FROM d)</code></td><td><code>विक्रयणदिनाङ्कस्य दिनम्</code></td><td></td></tr>
+<tr><td><code>EXTRACT(HOUR FROM d)</code></td><td><code>विक्रयणदिनाङ्कस्य होरा</code></td><td></td></tr>
+<tr><td><code>DATE(d)</code> / <code>TIME(d)</code> / <code>DATETIME(d)</code></td><td><code>विक्रयणदिनाङ्कस्य दिनाङ्कः</code> / <code>विक्रयणदिनाङ्कस्य समयः</code> / <code>विक्रयणदिनाङ्कस्य दिनाङ्कसमयः</code></td><td></td></tr>
+<tr><td>days from <code>d</code> to today</td><td><code>विक्रयणदिनाङ्कस्य अन्तरम्</code></td><td>whole days</td></tr>
+<tr><td>seconds since 1970</td><td><code>विक्रयणदिनाङ्कस्य युगसमयः</code></td><td></td></tr>
+<tr><td><code>strftime(&#x27;%Y-%m&#x27;, d)</code></td><td><code>विक्रयणदिनाङ्कस्य &quot;%Y-%m&quot; इत्यनेन प्ररूपितकालः</code></td><td>SQLite only</td></tr>
+<tr><td><code>d &gt; &#x27;2024-01-01&#x27;</code></td><td><code>विक्रयणदिनाङ्कः &quot;2024-01-01&quot; इत्यस्मात् अधिकः अस्ति</code></td><td>a date is compared as text in ISO form</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>विक्रयणेभ्यः
+    विक्रयणदिनाङ्कः &quot;2024-01-01&quot; इत्यस्मात् अधिकः अस्ति इति नियमेन
+    विक्रयणदिनाङ्कस्य वर्षम् च
+    विक्रयणदिनाङ्कस्य मासः च
+    विक्रयणदिनाङ्कस्य दिनम् च
+    विक्रयणदिनाङ्कस्य होरा च
+    विक्रयणदिनाङ्कस्य दिनाङ्कः च
+    विक्रयणदिनाङ्कस्य समयः च
+    विक्रयणदिनाङ्कस्य दिनाङ्कसमयः च
+    विक्रयणदिनाङ्कस्य अन्तरम् च
+    विक्रयणदिनाङ्कस्य युगसमयः च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    CAST(strftime(&#x27;%Y&#x27;, t1.sale_date) AS INTEGER),
+    CAST(strftime(&#x27;%m&#x27;, t1.sale_date) AS INTEGER),
+    CAST(strftime(&#x27;%d&#x27;, t1.sale_date) AS INTEGER),
+    CAST(strftime(&#x27;%H&#x27;, t1.sale_date) AS INTEGER),
+    date(t1.sale_date),
+    time(t1.sale_date),
+    datetime(t1.sale_date),
+    CAST(julianday(date(&#x27;now&#x27;)) - julianday(date(t1.sale_date)) AS INTEGER),
+    unixepoch(t1.sale_date)
+FROM
+    sales t1
+WHERE
+    t1.sale_date &gt; &#x27;2024-01-01&#x27;;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>विक्रयणेभ्यः अद्यतनदिनाङ्कः च अद्यतनक्षणः च अद्यतनसमयः च आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    date(&#x27;now&#x27;),
+    datetime(&#x27;now&#x27;),
+    time(&#x27;now&#x27;)
+FROM
+    sales t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>// SQLite only
+विक्रयणेभ्यः विक्रयणदिनाङ्कस्य &quot;%Y-%m&quot; इत्यनेन प्ररूपितकालः आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    strftime(&#x27;%Y-%m&#x27;, t1.sale_date)
+FROM
+    sales t1;</code></pre></div>
+</figure>
+<h2 id="empty-values-null">Empty values (NULL)</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>x IS NULL</code></td><td><code>विधा रिक्ता अस्ति</code></td><td><code>रिक्तः</code> / <code>रिक्ता</code> / <code>रिक्तम्</code> agree with the attribute</td></tr>
+<tr><td><code>x IS NOT NULL</code></td><td><code>टिप्पणी रिक्ता नास्ति</code></td><td></td></tr>
+<tr><td><code>COALESCE(genre, &#x27;none&#x27;)</code></td><td><code>विधायाः &quot;none&quot; इत्यनया विकल्पः</code></td><td>"the alternative": the pronoun agrees with the first value</td></tr>
+<tr><td><code>NULLIF(price, 0)</code></td><td><code>मूल्यस्य ० इत्यनेन अनावृत्तम्</code></td><td>empty where the two are equal</td></tr>
+<tr><td><code>SET genre = NULL</code></td><td><code>विधा रिक्ता इति परिवर्त्यताम्</code></td><td></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    विधा रिक्ता अस्ति इति नियमेन
+    विधायाः &quot;none&quot; इत्यनया विकल्पः च
+    मूल्यस्य ० इत्यनेन अनावृत्तम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    coalesce(t1.genre, &#x27;none&#x27;),
+    nullif(t1.price, 0)
+FROM
+    books t1
+WHERE
+    t1.genre IS NULL;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>समीक्षाभ्यः टिप्पणी रिक्ता नास्ति इति नियमेन मूल्याङ्कनम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.rating
+FROM
+    reviews t1
+WHERE
+    t1.comment IS NOT NULL;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेषु विधा रिक्ता अस्ति इति नियमेन विधा रिक्ता इति परिवर्त्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>UPDATE books SET genre = NULL WHERE genre IS NULL;</code></pre></div>
+</figure>
+<h2 id="choosing-a-value-case">Choosing a value (CASE)</h2>
+<p><code>वरणम्</code> ("the choice"): <code>यस्मिन्</code> "in which [case]" gives a condition, <code>तस्मिन्</code> "in that" its value, and <code>अन्यस्मिन्</code> "in another" the default.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>CASE</code> … <code>END</code></td><td><code>वरणम् …</code></td><td></td></tr>
+<tr><td><code>WHEN price &gt; 30</code></td><td><code>यस्मिन् मूल्यम् ३० इत्यस्मात् अधिकम् अस्ति</code></td><td></td></tr>
+<tr><td><code>THEN &#x27;high&#x27;</code></td><td><code>तस्मिन् &quot;high&quot;</code></td><td></td></tr>
+<tr><td><code>ELSE &#x27;low&#x27;</code></td><td><code>अन्यस्मिन् &quot;low&quot;</code></td><td></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    शीर्षकम् च
+    वरणम्
+        यस्मिन् मूल्यम् ३० इत्यस्मात् अधिकम् अस्ति तस्मिन् &quot;high&quot;
+        यस्मिन् मूल्यम् १० इत्यस्मात् अधिकम् अस्ति तस्मिन् &quot;mid&quot;
+        अन्यस्मिन् &quot;low&quot;
+        मूल्यवर्गः इति आख्या मूल्यवर्ग इति पुंलिङ्गम् एकवचनम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    CASE WHEN t1.price &gt; 30 THEN &#x27;high&#x27; WHEN t1.price &gt; 10 THEN &#x27;mid&#x27; ELSE &#x27;low&#x27; END AS मूल्यवर्गः
+FROM
+    books t1;</code></pre></div>
+</figure>
+<h2 id="joins">Joins</h2>
+<p>A joined table is in the instrumental with <code>सह</code> ("together with"); its attributes are named with the table in the genitive singular.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>JOIN authors ON …</code></td><td><code>लेखकैः सह … इति मेलनेन</code></td><td></td></tr>
+<tr><td><code>LEFT JOIN</code></td><td><code>… इति वाममेलनेन</code></td><td>"by the left joining"</td></tr>
+<tr><td><code>RIGHT JOIN</code></td><td><code>… इति दक्षिणमेलनेन</code></td><td></td></tr>
+<tr><td><code>FULL OUTER JOIN</code></td><td><code>… इति पूर्णमेलनेन</code></td><td></td></tr>
+<tr><td><code>CROSS JOIN stores</code></td><td><code>आपणैः सह सर्वमेलनेन</code></td><td>no condition</td></tr>
+<tr><td>self-join</td><td>a named query for the second role</td><td>see <em>Named queries</em></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    लेखकैः सह पुस्तकस्य लेखकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
+    पुस्तकस्य शीर्षकम् च लेखकस्य नाम च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t2.name
+FROM
+    books t1
+JOIN authors t2 ON t1.author_id = t2.id;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    समीक्षाभिः सह समीक्षायाः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति इति वाममेलनेन
+    पुस्तकस्य शीर्षकम् च समीक्षायाः मूल्याङ्कनम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t2.rating
+FROM
+    books t1
+LEFT JOIN reviews t2 ON t2.book_id = t1.id;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    लेखकैः सह पुस्तकस्य लेखकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति दक्षिणमेलनेन
+    पुस्तकस्य शीर्षकम् च लेखकस्य नाम च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t2.name
+FROM
+    books t1
+RIGHT JOIN authors t2 ON t1.author_id = t2.id;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    लेखकैः सह पुस्तकस्य लेखकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति पूर्णमेलनेन
+    पुस्तकस्य शीर्षकम् च लेखकस्य नाम च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t2.name
+FROM
+    books t1
+FULL OUTER JOIN authors t2 ON t1.author_id = t2.id;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>विक्रयाधिकारिभ्यः आपणैः सह सर्वमेलनेन विक्रयाधिकारिणः नाम च आपणस्य नगरम् च आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.name,
+    t2.city
+FROM
+    sales_reps t1
+CROSS JOIN stores t2;</code></pre></div>
+</figure>
+<h2 id="subqueries">Subqueries</h2>
+<p>A query inside another is quoted with <code>यत् … इति</code>, and takes the case its place needs.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>price &gt; (SELECT AVG(price) …)</code></td><td><code>मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति</code></td><td>a single value</td></tr>
+<tr><td><code>id IN (SELECT book_id …)</code></td><td><code>सङ्ख्या यत् … इति इत्यासु अस्ति</code></td><td><code>इत्येषु</code> for a masculine or neuter attribute</td></tr>
+<tr><td><code>EXISTS (SELECT …)</code></td><td><code>यत् … इति विद्यते</code></td><td>"exists"</td></tr>
+<tr><td><code>NOT EXISTS (SELECT …)</code></td><td><code>यत् … इति न विद्यते</code></td><td></td></tr>
+<tr><td><code>FROM (SELECT …)</code></td><td><code>यत् … इति आश्रित्य</code></td><td>"having taken" the result as the source</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.price &gt; (SELECT
+    AVG(t2.price)
+FROM
+    books t2);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    सङ्ख्या यत् विक्रयणवस्तुभ्यः विक्रयणवस्तुनः पुस्तकसङ्ख्या आह्रियताम् इति इत्यासु अस्ति इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.id IN (SELECT
+    t2.book_id
+FROM
+    sale_items t2);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    यत् समीक्षाभ्यः समीक्षायाः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति इति नियमेन सर्वम् आह्रियताम् इति विद्यते इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    EXISTS (SELECT
+    *
+FROM
+    reviews t2
+WHERE
+    t2.book_id = t1.id);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    यत् विक्रयणवस्तुभ्यः विक्रयणवस्तुनः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति इति नियमेन सर्वम् आह्रियताम् इति न विद्यते इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    NOT EXISTS (SELECT
+    *
+FROM
+    sale_items t2
+WHERE
+    t2.book_id = t1.id);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>यत् पुस्तकेभ्यः शीर्षकम् च मूल्यम् च आह्रियेताम् इति आश्रित्य
+    मूल्यम् २० इत्यस्मात् अधिकम् अस्ति इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>WITH derived_1 AS (
+SELECT
+    t1.title,
+    t1.price
+FROM
+    books t1
+)
+SELECT
+    t2.title
+FROM
+    derived_1 t2
+WHERE
+    t2.price &gt; 20;</code></pre></div>
+</figure>
+<h2 id="named-queries-with">Named queries (WITH)</h2>
+<p>A query built from parts names each part first, so it reads aloud as a sequence of sentences. A name for rows is plural; a name for one value is singular.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>WITH dear AS (…)</code></td><td><code>महार्घाणि इति आख्या महार्घ इति नपुंसकलिङ्गम् बहुवचनम् …</code></td><td>the name, its stem, gender and number, then the query</td></tr>
+<tr><td>a single value</td><td><code>माध्यमूल्यम् इति आख्या माध्यमूल्य इति नपुंसकलिङ्गम् एकवचनम्</code></td><td>a one-value name is used as a value</td></tr>
+<tr><td><code>WITH RECURSIVE</code></td><td><code>… आवर्तिका सञ्ज्ञा …</code></td><td>the base query and the step, joined by <code>सङ्गमः</code></td></tr>
+<tr><td>guard against cycles</td><td><code>सङ्ख्या चक्रनिवारणेन</code></td><td>"by preventing a cycle" on this attribute</td></tr>
+<tr><td><code>CREATE VIEW v AS …</code></td><td><code>महार्घाणि इति दृश्यम् &quot;dear_books&quot; इति आख्या महार्घ इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत् … इति दृश्यम्</code></td><td>a named query kept in the database</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>माध्यमूल्यम् इति आख्या माध्यमूल्य इति नपुंसकलिङ्गम् एकवचनम्
+    पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् ।
+
+महार्घाणि इति आख्या महार्घ इति नपुंसकलिङ्गम् बहुवचनम्
+    पुस्तकेभ्यः
+        मूल्यम् माध्यमूल्यम् इत्यस्मात् अधिकम् अस्ति इति नियमेन
+        शीर्षकम् च मूल्यम् च
+    आह्रियेताम् ।
+
+महार्घेभ्यः मूल्यम् अवरोहः इति क्रमेण शीर्षकम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>WITH माध्यमूल्य AS (
+SELECT
+    AVG(t1.price)
+FROM
+    books t1
+),
+महार्घ AS (
+SELECT
+    t2.title,
+    t2.price
+FROM
+    books t2
+WHERE
+    t2.price &gt; (SELECT * FROM माध्यमूल्य)
+)
+SELECT
+    t3.title
+FROM
+    महार्घ t3
+ORDER BY t3.price DESC NULLS LAST;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>स्तरस्थाः इति आख्या स्तरस्थ इति पुंलिङ्गम् बहुवचनम् आवर्तिका सञ्ज्ञा
+    विक्रयाधिकारिभ्यः
+        प्रबन्धकसङ्ख्या रिक्ता अस्ति इति नियमेन
+        सङ्ख्या च नाम च १ स्तरः इति आख्या स्तर इति पुंलिङ्गम् एकवचनम् च
+    आह्रियन्ताम् च
+    विक्रयाधिकारिभ्यः
+        स्तरस्थैः सह विक्रयाधिकारिणः प्रबन्धकसङ्ख्या स्तरस्थस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
+        विक्रयाधिकारिणः सङ्ख्या च विक्रयाधिकारिणः नाम च
+        स्तरस्थस्य स्तरः च १ च इत्यनयोः योगः स्तरः इति आख्या स्तर इति पुंलिङ्गम् एकवचनम् च
+    आह्रियन्ताम् च
+इत्यनयोः सङ्गमः सङ्ख्या चक्रनिवारणेन ।
+
+स्तरस्थेभ्यः नाम च स्तरः च आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>WITH RECURSIVE स्तरस्थ AS (
+SELECT
+    t1.id,
+    t1.name,
+    1 AS स्तरः,
+    CHAR(31) || t1.id || CHAR(31) AS path
+FROM
+    sales_reps t1
+WHERE
+    t1.manager_id IS NULL UNION ALL SELECT
+    t2.id,
+    t2.name,
+    t3.स्तरः + 1 AS स्तरः,
+    t3.path || t2.id || CHAR(31) AS path
+FROM
+    sales_reps t2
+JOIN स्तरस्थ t3 ON t2.manager_id = t3.id
+WHERE
+    instr(t3.path, CHAR(31) || t2.id || CHAR(31)) = 0
+)
+SELECT
+    t4.name,
+    t4.स्तरः
+FROM
+    स्तरस्थ t4;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>महार्घाणि इति दृश्यम् &quot;dear_books&quot; इति आख्या महार्घ इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम्
+    यत् पुस्तकेभ्यः मूल्यम् ३० इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम्
+इति दृश्यम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>CREATE VIEW dear_books AS
+SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.price &gt; 30;</code></pre></div>
+</figure>
+<h2 id="combining-results">Combining results</h2>
+<p>Two queries are joined like two nouns, with <code>च … च इत्यनयोः</code>, and the operation is a noun.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>UNION</code></td><td><code>… च … च इत्यनयोः सङ्गमः</code></td><td>"the meeting of the two"</td></tr>
+<tr><td><code>UNION ALL</code></td><td><code>… इत्यनयोः सर्वसङ्गमः</code></td><td>keeps repeated rows</td></tr>
+<tr><td><code>INTERSECT</code></td><td><code>… इत्यनयोः प्रतिच्छेदः</code></td><td></td></tr>
+<tr><td><code>EXCEPT</code></td><td><code>… इत्यनयोः वर्जनम्</code></td><td>"the leaving out"</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः नाम आह्रियताम् च लेखकेभ्यः नाम आह्रियताम् च इत्यनयोः सङ्गमः आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.name
+FROM
+    customers t1 UNION SELECT
+    t2.name
+FROM
+    authors t2;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः नाम आह्रियताम् च लेखकेभ्यः नाम आह्रियताम् च इत्यनयोः सर्वसङ्गमः आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.name
+FROM
+    customers t1 UNION ALL SELECT
+    t2.name
+FROM
+    authors t2;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः नाम आह्रियताम् च लेखकेभ्यः नाम आह्रियताम् च इत्यनयोः प्रतिच्छेदः आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.name
+FROM
+    customers t1 INTERSECT SELECT
+    t2.name
+FROM
+    authors t2;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः नाम आह्रियताम् च लेखकेभ्यः नाम आह्रियताम् च इत्यनयोः वर्जनम् आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.name
+FROM
+    customers t1 EXCEPT SELECT
+    t2.name
+FROM
+    authors t2;</code></pre></div>
+</figure>
+<h2 id="window-functions">Window functions</h2>
+<p>A window is given after the function with <code>यत्र</code> ("where"): the partition with <code>आधारेण विभाजनम्</code>, the order with <code>अनुसारम् आरोहक्रमेण</code> / <code>अवरोहक्रमेण</code>.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>OVER (PARTITION BY language …)</code></td><td><code>यत्र भाषायाः आधारेण विभाजनम्</code></td><td>"division on the basis of the language"</td></tr>
+<tr><td><code>OVER (… ORDER BY price DESC)</code></td><td><code>मूल्यस्य अनुसारम् अवरोहक्रमेण</code></td><td></td></tr>
+<tr><td><code>ROW_NUMBER()</code></td><td><code>पङ्क्तिसङ्ख्या</code></td><td></td></tr>
+<tr><td><code>RANK()</code> / <code>DENSE_RANK()</code></td><td><code>श्रेणी</code> / <code>सघनश्रेणी</code></td><td></td></tr>
+<tr><td><code>NTILE(4)</code></td><td><code>४ भागेषु भागाङ्कः</code></td><td>"the part number, in 4 parts"</td></tr>
+<tr><td><code>LAG(price)</code> / <code>LEAD(price)</code></td><td><code>पूर्वपङ्क्तेः मूल्यम्</code> / <code>अनन्तरपङ्क्तेः मूल्यम्</code></td><td>"the previous row's price"</td></tr>
+<tr><td><code>LAG(price, 2)</code></td><td><code>द्वितीयपूर्वपङ्क्तेः मूल्यम्</code></td><td><code>तृतीय-</code> … <code>दशम-</code> for 3 to 10 rows</td></tr>
+<tr><td><code>SUM(price) OVER (…)</code></td><td><code>मूल्यस्य योगः यत्र …</code></td><td>any aggregate</td></tr>
+<tr><td><code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code></td><td><code>पङ्क्तयः अपरिमितपूर्ववर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम्</code></td><td>a running total</td></tr>
+<tr><td><code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code></td><td><code>पङ्क्तयः २ पूर्ववर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम्</code></td><td>a moving window</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    शीर्षकम् च
+    पङ्क्तिसङ्ख्या यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण क्रमाङ्कः इति आख्या क्रमाङ्क इति पुंलिङ्गम् एकवचनम् च
+    श्रेणी यत्र मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या मूल्यश्रेणी इति स्त्रीलिङ्गम् एकवचनम् च
+    सघनश्रेणी यत्र मूल्यस्य अनुसारम् अवरोहक्रमेण सघनक्रमः इति आख्या सघनक्रम इति पुंलिङ्गम् एकवचनम् च
+    ४ भागेषु भागाङ्कः यत्र मूल्यस्य अनुसारम् आरोहक्रमेण भागः इति आख्या भाग इति पुंलिङ्गम् एकवचनम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    ROW_NUMBER() OVER (PARTITION BY t1.language ORDER BY t1.price DESC NULLS LAST) AS क्रमाङ्कः,
+    RANK() OVER (ORDER BY t1.price DESC NULLS LAST) AS मूल्यश्रेणी,
+    DENSE_RANK() OVER (ORDER BY t1.price DESC NULLS LAST) AS सघनक्रमः,
+    NTILE(4) OVER (ORDER BY t1.price ASC NULLS LAST) AS भागः
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    शीर्षकम् च
+    पूर्वपङ्क्तेः मूल्यम् यत्र मूल्यस्य अनुसारम् आरोहक्रमेण पूर्वमूल्यम् इति आख्या पूर्वमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+    अनन्तरपङ्क्तेः मूल्यम् यत्र मूल्यस्य अनुसारम् आरोहक्रमेण अनन्तरमूल्यम् इति आख्या अनन्तरमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+    द्वितीयपूर्वपङ्क्तेः मूल्यम् यत्र मूल्यस्य अनुसारम् आरोहक्रमेण द्वितीयपूर्वमूल्यम् इति आख्या द्वितीयपूर्वमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    LAG(t1.price) OVER (ORDER BY t1.price ASC NULLS LAST) AS पूर्वमूल्यम्,
+    LEAD(t1.price) OVER (ORDER BY t1.price ASC NULLS LAST) AS अनन्तरमूल्यम्,
+    LAG(t1.price, 2) OVER (ORDER BY t1.price ASC NULLS LAST) AS द्वितीयपूर्वमूल्यम्
+FROM
+    books t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>विक्रयणेभ्यः
+    विक्रयणदिनाङ्कः च
+    सकलमूल्यस्य योगः यत्र विक्रयणदिनाङ्कस्य अनुसारम् आरोहक्रमेण पङ्क्तयः अपरिमितपूर्ववर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम् क्रमिकयोगः इति आख्या क्रमिकयोग इति पुंलिङ्गम् एकवचनम् च
+    सकलमूल्यस्य माध्यम् यत्र विक्रयणदिनाङ्कस्य अनुसारम् आरोहक्रमेण पङ्क्तयः २ पूर्ववर्तितः आरभ्य वर्तमानपङ्क्तिपर्यन्तम् चलमाध्यम् इति आख्या चलमाध्य इति नपुंसकलिङ्गम् एकवचनम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.sale_date,
+    SUM(t1.total_amount) OVER (ORDER BY t1.sale_date ASC NULLS LAST ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS क्रमिकयोगः,
+    AVG(t1.total_amount) OVER (ORDER BY t1.sale_date ASC NULLS LAST ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS चलमाध्यम्
+FROM
+    sales t1;</code></pre></div>
+</figure>
+<h2 id="changing-data">Changing data</h2>
+<p>The table changed is in the locative ("in the books"), except for removal, which takes the ablative ("from the customers"). The verb agrees with the number of attributes set.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>INSERT INTO books (isbn, title, price) VALUES (…)</code></td><td><code>पुस्तकेषु अङ्कः &quot;978-0-00-000000-1&quot; इति च शीर्षकम् &quot;नवग्रन्थः&quot; इति च मूल्यम् ३० इति च निवेश्यन्ताम्</code></td><td>each attribute, then its value with <code>इति</code></td></tr>
+<tr><td><code>INSERT INTO … SELECT …</code></td><td><code>प्रकाशकेषु नाम यत् लेखकेभ्यः नाम आह्रियताम् इति निवेश्यताम्</code></td><td>the query gives the rows</td></tr>
+<tr><td><code>UPDATE books SET price = 25 WHERE …</code></td><td><code>पुस्तकेषु … इति नियमेन मूल्यम् २५ इति परिवर्त्यताम्</code></td><td></td></tr>
+<tr><td><code>UPDATE books SET price = 25</code></td><td><code>पुस्तकेषु सर्वत्र मूल्यम् २५ इति परिवर्त्यताम्</code></td><td>every row: <code>सर्वत्र</code>, "everywhere"</td></tr>
+<tr><td><code>DELETE FROM … WHERE …</code></td><td><code>ग्राहकेभ्यः … इति नियमेन निष्कास्यताम्</code></td><td></td></tr>
+<tr><td><code>DELETE FROM customers</code></td><td><code>ग्राहकेभ्यः सर्वम् निष्कास्यताम्</code></td><td>every row: <code>सर्वम्</code></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेषु अङ्कः &quot;978-0-00-000000-1&quot; इति च शीर्षकम् &quot;नवग्रन्थः&quot; इति च मूल्यम् ३० इति च निवेश्यन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>INSERT INTO books (isbn, title, price) VALUES (&#x27;978-0-00-000000-1&#x27;, &#x27;नवग्रन्थः&#x27;, 30);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>प्रकाशकेषु नाम यत् लेखकेभ्यः नाम आह्रियताम् इति निवेश्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>INSERT INTO publishers (name) SELECT
+    t1.name
+FROM
+    authors t1;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेषु भाषा &quot;Sanskrit&quot; इत्यनया समा अस्ति इति नियमेन मूल्यम् २५ इति परिवर्त्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>UPDATE books SET price = 25 WHERE language = &#x27;Sanskrit&#x27;;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेषु सर्वत्र मूल्यम् २५ इति परिवर्त्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>UPDATE books SET price = 25;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः सङ्ख्या ५ इत्यस्याः अधिका अस्ति इति नियमेन निष्कास्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>DELETE FROM customers WHERE id &gt; 5;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः सर्वम् निष्कास्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>DELETE FROM customers;</code></pre></div>
+</figure>
+<h2 id="defining-tables">Defining tables</h2>
+<p>A table is declared with its stem, gender and number (plural: a table holds rows); each attribute is declared singular (it holds one value in a row).</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>CREATE TABLE shelves (…)</code></td><td><code>फलकाः इति पटलम् &quot;shelves&quot; इति आख्या फलक इति पुंलिङ्गम् बहुवचनम् रच्यताम् यत्र … इति पटलम्</code></td><td></td></tr>
+<tr><td><code>name TEXT</code></td><td><code>नाम इति वाक्यम् &quot;name&quot; इति आख्या नामन् इति नपुंसकलिङ्गम् एकवचनम्</code></td><td>types: <code>पूर्णाङ्कः</code>, <code>वास्तविकः</code>, <code>वाक्यम्</code>, <code>दिनाङ्कः</code>, <code>द्वैतम्</code> (true/false)</td></tr>
+<tr><td><code>id INTEGER PRIMARY KEY AUTOINCREMENT</code></td><td><code>प्राथमिकी क्रमिका सङ्ख्या इति पूर्णाङ्कः</code></td><td>the constraint agrees with the attribute</td></tr>
+<tr><td><code>NOT NULL</code></td><td><code>अनिवार्यम् नाम</code></td><td>"required"</td></tr>
+<tr><td><code>UNIQUE</code></td><td><code>अद्वितीयः अङ्कः</code></td><td></td></tr>
+<tr><td><code>REFERENCES stores</code></td><td><code>आपणेषु बद्धा आपणसङ्ख्या</code></td><td>"tied to the stores"</td></tr>
+<tr><td><code>CREATE TEMPORARY TABLE</code></td><td><code>फलकाः इति तात्कालिकम् पटलम्</code></td><td>for this session only</td></tr>
+<tr><td><code>DROP TABLE shelves</code></td><td><code>फलकाः इति पटलम् लुप्यताम्</code></td><td></td></tr>
+<tr><td><code>DROP VIEW IF EXISTS</code></td><td><code>महार्घाणि इति दृश्यम् विद्यते चेत् लुप्यताम्</code></td><td>"if it exists"</td></tr>
+<tr><td><code>ALTER TABLE books ADD pages INTEGER</code></td><td><code>पुस्तकानि इति पटले पृष्ठसङ्ख्या इति पूर्णाङ्कः &quot;pages&quot; इति आख्या पृष्ठसङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् योज्यताम्</code></td><td>"let it be added"</td></tr>
+<tr><td><code>ALTER TABLE … DROP COLUMN genre</code></td><td><code>पुस्तकानि इति पटले विधा इति लुप्यताम्</code></td><td></td></tr>
+<tr><td><code>ALTER TABLE … RENAME COLUMN</code></td><td><code>पुस्तकानि इति पटले विधा इति तस्मात् &quot;category&quot; इति अभिधीयताम्</code></td><td>"from that, let it be called"</td></tr>
+<tr><td><code>CREATE INDEX idx ON books (title)</code></td><td><code>पुस्तकानाम् शीर्षकम् आरोहः च मूल्यम् अवरोहः च इत्यनयोः आधारे &quot;idx_tp&quot; इति सूची रच्यताम्</code></td><td></td></tr>
+<tr><td><code>DROP INDEX IF EXISTS idx</code></td><td><code>विद्यते चेत् &quot;idx_tp&quot; इति सूची लुप्यताम्</code></td><td></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>फलकाः इति पटलम् &quot;shelves&quot; इति आख्या फलक इति पुंलिङ्गम् बहुवचनम् रच्यताम् यत्र
+    प्राथमिकी क्रमिका सङ्ख्या इति पूर्णाङ्कः &quot;id&quot; इति आख्या सङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् च
+    अनिवार्यम् नाम इति वाक्यम् &quot;name&quot; इति आख्या नामन् इति नपुंसकलिङ्गम् एकवचनम् च
+    अद्वितीयः अङ्कः इति वाक्यम् &quot;code&quot; इति आख्या अङ्क इति पुंलिङ्गम् एकवचनम् च
+    आपणेषु बद्धा आपणसङ्ख्या इति पूर्णाङ्कः &quot;store_id&quot; इति आख्या आपणसङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् च
+इति पटलम् ।
+फलकाः इति पटलम् लुप्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>CREATE TABLE shelves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    code TEXT UNIQUE,
+    store_id INTEGER REFERENCES stores(id)
+);
+
+DROP TABLE shelves;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>फलकाः इति तात्कालिकम् पटलम् &quot;shelves&quot; इति आख्या फलक इति पुंलिङ्गम् बहुवचनम् रच्यताम् यत्र
+    अनिवार्यम् नाम इति वाक्यम् &quot;name&quot; इति आख्या नामन् इति नपुंसकलिङ्गम् एकवचनम्
+इति पटलम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>CREATE TEMPORARY TABLE shelves (
+    name TEXT NOT NULL
+);</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकानि इति पटले पृष्ठसङ्ख्या इति पूर्णाङ्कः &quot;pages&quot; इति आख्या पृष्ठसङ्ख्या इति स्त्रीलिङ्गम् एकवचनम् योज्यताम् ।
+पुस्तकानि इति पटले विधा इति तस्मात् &quot;category&quot; इति अभिधीयताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>ALTER TABLE books ADD COLUMN pages INTEGER;
+
+ALTER TABLE books RENAME COLUMN genre TO category;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकानि इति पटले विधा इति लुप्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>ALTER TABLE books DROP COLUMN genre;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकानाम् शीर्षकम् आरोहः च मूल्यम् अवरोहः च इत्यनयोः आधारे &quot;idx_tp&quot; इति सूची रच्यताम् ।
+विद्यते चेत् &quot;idx_tp&quot; इति सूची लुप्यताम् ।
+महार्घाणि इति दृश्यम् विद्यते चेत् लुप्यताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>CREATE INDEX idx_tp ON books (title ASC, price DESC);
+
+DROP INDEX IF EXISTS idx_tp;
+
+DROP VIEW IF EXISTS महार्घाणि;</code></pre></div>
+</figure>
+<h2 id="transactions-and-plans">Transactions and plans</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>BEGIN</code></td><td><code>व्यवहारः प्रारभ्यताम्</code></td><td>"let the transaction be begun"</td></tr>
+<tr><td><code>COMMIT</code></td><td><code>व्यवहारः स्थिरीक्रियताम्</code></td><td>"be made firm"</td></tr>
+<tr><td><code>ROLLBACK</code></td><td><code>व्यवहारः प्रत्याह्रियताम्</code></td><td>"be withdrawn"</td></tr>
+<tr><td><code>SAVEPOINT sp</code></td><td><code>&quot;sp&quot; इति सङ्ग्रहबिन्दुः स्थाप्यताम्</code></td><td></td></tr>
+<tr><td><code>ROLLBACK TO SAVEPOINT sp</code></td><td><code>&quot;sp&quot; इति सङ्ग्रहबिन्दुम् प्रति व्यवहारः प्रत्याह्रियताम्</code></td><td></td></tr>
+<tr><td><code>EXPLAIN QUERY PLAN …</code></td><td><code>… विशदीक्रियताम्</code></td><td>in place of the verb: "let it be explained"</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>व्यवहारः प्रारभ्यताम् ।
+&quot;sp&quot; इति सङ्ग्रहबिन्दुः स्थाप्यताम् ।
+पुस्तकेषु सर्वत्र मूल्यम् २५ इति परिवर्त्यताम् ।
+&quot;sp&quot; इति सङ्ग्रहबिन्दुम् प्रति व्यवहारः प्रत्याह्रियताम् ।
+व्यवहारः स्थिरीक्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>BEGIN;
+SAVEPOINT sp;
+UPDATE books SET price = 25;
+ROLLBACK TO SAVEPOINT sp;
+COMMIT;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>व्यवहारः प्रारभ्यताम् ।
+ग्राहकेभ्यः सर्वम् निष्कास्यताम् ।
+व्यवहारः प्रत्याह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>BEGIN;
+DELETE FROM customers;
+ROLLBACK;</code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः मूल्यम् २० इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् विशदीक्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>EXPLAIN QUERY PLAN SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.price &gt; 20;</code></pre></div>
+</figure>
+<h2 id="external-values-parameters">External values (parameters)</h2>
+<p>A value the program supplies at run time is declared first, then used like any value. They bind in the order declared: <code>?1</code>, <code>?2</code> on SQLite, <code>$1</code>, <code>$2</code> on PostgreSQL.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>?1</code> / <code>$1</code></td><td><code>सीमा इति बाह्या सञ्ज्ञा ।</code></td><td>"an outside name"</td></tr>
+<tr><td><code>WHERE price &gt; ?1</code></td><td><code>मूल्यम् सीमा इत्यस्मात् अधिकम् अस्ति</code></td><td></td></tr>
+<tr><td><code>LIMIT ?2</code></td><td><code>पृष्ठपरिमाणम् इति मित्या</code></td><td></td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>सीमा इति बाह्या सञ्ज्ञा ।
+पृष्ठपरिमाणम् इति बाह्या सञ्ज्ञा ।
+पुस्तकेभ्यः
+    मूल्यम् सीमा इत्यस्मात् अधिकम् अस्ति इति नियमेन
+    मूल्यम् आरोहः इति क्रमेण
+    पृष्ठपरिमाणम् इति मित्या
+    शीर्षकम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.price &gt; ?1
+ORDER BY t1.price ASC NULLS LAST
+LIMIT ?2;</code></pre></div>
+</figure>
+<h2 id="pure-functions">Pure functions</h2>
+<p>A pure function is defined once and copied into each query that calls it. It gives the same value for the same inputs, so its body works only on its parameters: the clock or a random number is passed in as a parameter.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>define</td><td><code>द्विगुणितम् इति शुद्धम् कार्यम् इति आख्या द्विगुणित इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च</code></td><td>the name declared, then the type returned</td></tr>
+<tr><td>parameter</td><td><code>मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् दीयते</code></td><td><code>दीयते</code> / <code>दीयेते</code> / <code>दीयन्ते</code> for one, two, more</td></tr>
+<tr><td>result</td><td><code>… इति उत्तरम् प्रतिदीयताम् इति कार्यम्</code></td><td>"let the answer be returned"</td></tr>
+<tr><td>call, one value</td><td><code>मूल्यस्य द्विगुणितम्</code></td><td>the genitive, as for a built-in</td></tr>
+<tr><td>call, several values</td><td><code>मूल्यम् च ५ च प्रदाय करसहितमूल्यम्</code></td><td>"having supplied"</td></tr>
+</tbody></table></div>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>द्विगुणितम् इति शुद्धम् कार्यम् इति आख्या द्विगुणित इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् दीयते
+    मूल्यम् च २ च इत्यनयोः गुणनम् इति उत्तरम् प्रतिदीयताम्
+इति कार्यम् ।
+
+करसहितमूल्यम् इति शुद्धम् कार्यम् इति आख्या करसहितमूल्य इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+    करः इति वास्तविकः इति आख्या कर इति पुंलिङ्गम् एकवचनम् च
+    दीयेते
+    मूल्यम् च करः च इत्यनयोः योगः इति उत्तरम् प्रतिदीयताम्
+इति कार्यम् ।
+
+पुस्तकेभ्यः मूल्यस्य द्विगुणितम् च मूल्यम् च ५ च प्रदाय करसहितमूल्यम् च आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    ((t1.price) * 2),
+    ((t1.price) + (5))
+FROM
+    books t1;</code></pre></div>
+</figure>
+<h2 id="common-patterns">Common patterns</h2>
+<h3 id="top-n-in-each-group">Top N in each group</h3>
+<p>The three dearest books in each language: rank them in a named query, then keep the first three.</p>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>क्रमितानि इति आख्या क्रमित इति नपुंसकलिङ्गम् बहुवचनम्
+    पुस्तकेभ्यः
+        भाषा च शीर्षकम् च मूल्यम् च
+        पङ्क्तिसङ्ख्या यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण क्रमाङ्कः इति आख्या क्रमाङ्क इति पुंलिङ्गम् एकवचनम् च
+    आह्रियन्ताम् ।
+
+क्रमितेभ्यः क्रमाङ्कः ३ इत्यस्मात् अधिकः नास्ति इति नियमेन भाषा च शीर्षकम् च मूल्यम् च आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>WITH क्रमित AS (
+SELECT
+    t1.language,
+    t1.title,
+    t1.price,
+    ROW_NUMBER() OVER (PARTITION BY t1.language ORDER BY t1.price DESC NULLS LAST) AS क्रमाङ्कः
+FROM
+    books t1
+)
+SELECT
+    t2.language,
+    t2.title,
+    t2.price
+FROM
+    क्रमित t2
+WHERE
+    t2.क्रमाङ्कः &lt;= 3;</code></pre></div>
+</figure>
+<h3 id="repeated-values">Repeated values</h3>
+<p>E-mail addresses used by more than one customer.</p>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>ग्राहकेभ्यः
+    विद्युत्पत्रम् इति समूहेन
+    पङ्क्तीनाम् गणना १ इत्यस्याः अधिका अस्ति इति समूहनियमेन
+    विद्युत्पत्रम् च पङ्क्तीनाम् गणना च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.email,
+    COUNT(*)
+FROM
+    customers t1
+GROUP BY t1.email
+HAVING COUNT(*) &gt; 1;</code></pre></div>
+</figure>
+<h3 id="the-second-highest-value">The second-highest value</h3>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>महत्तममूल्यम् इति आख्या महत्तममूल्य इति नपुंसकलिङ्गम् एकवचनम्
+    पुस्तकेभ्यः मूल्यस्य महत्तमम् आह्रियताम् ।
+
+पुस्तकेभ्यः
+    मूल्यम् महत्तममूल्यम् इत्यस्मात् न्यूनम् अस्ति इति नियमेन
+    मूल्यस्य महत्तमम्
+आह्रियताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>WITH महत्तममूल्य AS (
+SELECT
+    MAX(t1.price)
+FROM
+    books t1
+)
+SELECT
+    MAX(t2.price)
+FROM
+    books t2
+WHERE
+    t2.price &lt; (SELECT * FROM महत्तममूल्य);</code></pre></div>
+</figure>
+<h3 id="each-row-against-its-group">Each row against its group</h3>
+<p>Each book's price beside the average of its language.</p>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    शीर्षकम् च
+    मूल्यम् च
+    मूल्यस्य माध्यम् यत्र भाषायाः आधारेण विभाजनम् भाषामाध्यम् इति आख्या भाषामाध्य इति नपुंसकलिङ्गम् एकवचनम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t1.price,
+    AVG(t1.price) OVER (PARTITION BY t1.language) AS भाषामाध्यम्
+FROM
+    books t1;</code></pre></div>
+</figure>
+<h3 id="sales-per-month">Sales per month</h3>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>विक्रयणेभ्यः
+    विक्रयणदिनाङ्कस्य वर्षम् च विक्रयणदिनाङ्कस्य मासः च इति समूहेन
+    विक्रयणदिनाङ्कस्य वर्षम् आरोहः च विक्रयणदिनाङ्कस्य मासः आरोहः च इति क्रमेण
+    विक्रयणदिनाङ्कस्य वर्षम् च
+    विक्रयणदिनाङ्कस्य मासः च
+    सकलमूल्यस्य योगः मासिकयोगः इति आख्या मासिकयोग इति पुंलिङ्गम् एकवचनम् च
+आह्रियन्ताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    CAST(strftime(&#x27;%Y&#x27;, t1.sale_date) AS INTEGER),
+    CAST(strftime(&#x27;%m&#x27;, t1.sale_date) AS INTEGER),
+    SUM(t1.total_amount) AS मासिकयोगः
+FROM
+    sales t1
+GROUP BY CAST(strftime(&#x27;%Y&#x27;, t1.sale_date) AS INTEGER), CAST(strftime(&#x27;%m&#x27;, t1.sale_date) AS INTEGER)
+ORDER BY CAST(strftime(&#x27;%Y&#x27;, t1.sale_date) AS INTEGER) ASC NULLS LAST, CAST(strftime(&#x27;%m&#x27;, t1.sale_date) AS INTEGER) ASC NULLS LAST;</code></pre></div>
+</figure>
+<h2 id="grammar-at-a-glance">Grammar at a glance</h2>
+<p>The verb agrees with how many things it is said of:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Number</th><th>Fetch</th><th>Insert</th><th>Change</th><th>Parameters given</th></tr></thead>
+<tbody>
+<tr><td>one</td><td><code>आह्रियताम्</code></td><td><code>निवेश्यताम्</code></td><td><code>परिवर्त्यताम्</code></td><td><code>दीयते</code></td></tr>
+<tr><td>two</td><td><code>आह्रियेताम्</code></td><td><code>निवेश्येताम्</code></td><td><code>परिवर्त्येताम्</code></td><td><code>दीयेते</code></td></tr>
+<tr><td>three or more</td><td><code>आह्रियन्ताम्</code></td><td><code>निवेश्यन्ताम्</code></td><td><code>परिवर्त्यन्ताम्</code></td><td><code>दीयन्ते</code></td></tr>
+</tbody></table></div>
+<p>The pronoun <code>इति …</code> points at the value before it, and takes the gender of the attribute it is compared with:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Case</th><th>Use</th><th>Masculine / neuter</th><th>Feminine</th></tr></thead>
+<tbody>
+<tr><td>instrumental</td><td>equal to, like, a further operand</td><td><code>इत्यनेन</code></td><td><code>इत्यनया</code></td></tr>
+<tr><td>ablative</td><td>more than, less than</td><td><code>इत्यस्मात्</code></td><td><code>इत्यस्याः</code></td></tr>
+<tr><td>genitive</td><td>of (what is replaced)</td><td><code>इत्यस्य</code></td><td><code>इत्यस्याः</code></td></tr>
+<tr><td>locative plural</td><td>among (IN)</td><td><code>इत्येषु</code></td><td><code>इत्यासु</code></td></tr>
+<tr><td>dual</td><td>between, among two, two queries</td><td><code>इत्यनयोः</code></td><td><code>इत्यनयोः</code></td></tr>
+</tbody></table></div>
+<p>The words that agree with an attribute:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Word</th><th>Masculine</th><th>Feminine</th><th>Neuter</th></tr></thead>
+<tbody>
+<tr><td>equal</td><td><code>समः</code></td><td><code>समा</code></td><td><code>समम्</code></td></tr>
+<tr><td>more</td><td><code>अधिकः</code></td><td><code>अधिका</code></td><td><code>अधिकम्</code></td></tr>
+<tr><td>less</td><td><code>न्यूनः</code></td><td><code>न्यूना</code></td><td><code>न्यूनम्</code></td></tr>
+<tr><td>like</td><td><code>सदृशः</code></td><td><code>सदृशी</code></td><td><code>सदृशम्</code></td></tr>
+<tr><td>empty</td><td><code>रिक्तः</code></td><td><code>रिक्ता</code></td><td><code>रिक्तम्</code></td></tr>
+<tr><td>negative</td><td><code>ऋणात्मकः</code></td><td><code>ऋणात्मिका</code></td><td><code>ऋणात्मकम्</code></td></tr>
+</tbody></table></div>
+</main>
+</div>
+</body>
+</html>

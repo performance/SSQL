@@ -1,0 +1,300 @@
+"""The quick reference for readers without JavaScript, and for AI agents.
+
+From `docs/reference/quick-reference.md`, written into `website/`:
+
+- `reference.html`: the whole reference as one static page. It needs no
+  script, so a crawler, a screen reader or an agent that fetches the page
+  reads all of it.
+- `llms.txt`: the site's map for language models (https://llmstxt.org): what
+  SSQL is, and where the full text is.
+- `llms-full.txt`: the quick reference and the constitution as Markdown, in
+  one file.
+
+The quick reference uses a small part of Markdown (headings, paragraphs,
+tables, lists, fenced code, inline code, emphasis and links); `render` covers
+exactly that part.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from pathlib import Path
+
+SITE = "https://performance.github.io/SSQL/"
+REPO = "https://github.com/performance/SSQL"
+BRANCH = "research_preview"
+
+
+def absolute_link(target: str, doc_dir: str) -> str:
+    """A link written relative to the Markdown file, as a GitHub URL."""
+    if re.match(r"^[a-z]+:", target) or target.startswith("#"):
+        return target
+    parts = (doc_dir + "/" + target).split("/")
+    out: list[str] = []
+    for part in parts:
+        if part == "..":
+            out.pop()
+        elif part and part != ".":
+            out.append(part)
+    return f"{REPO}/blob/{BRANCH}/" + "/".join(out)
+
+
+def slug(text: str) -> str:
+    text = re.sub(r"[`*]", "", text).lower()
+    text = re.sub(r"[^\w\s-]", "", text)
+    return re.sub(r"\s+", "-", text.strip())
+
+
+def inline(text: str, doc_dir: str) -> str:
+    """Inline Markdown: code spans first, so nothing inside them is read."""
+    pieces = re.split(r"(`[^`]+`)", text)
+    out = []
+    for piece in pieces:
+        if piece.startswith("`") and piece.endswith("`") and len(piece) > 1:
+            out.append(f"<code>{html.escape(piece[1:-1].replace(chr(92) + '|', '|'))}</code>")
+            continue
+        s = html.escape(piece.replace("\\|", "|"), quote=False)
+        s = re.sub(r"&lt;(https?://[^&\s]+)&gt;", lambda m: f'<a href="{m.group(1)}">{m.group(1)}</a>', s)
+        s = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",
+                   lambda m: f'<a href="{html.escape(absolute_link(m.group(2), doc_dir))}">{m.group(1)}</a>', s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+        s = re.sub(r"(?<![*\w])\*([^*\s][^*]*)\*(?![*\w])", r"<em>\1</em>", s)
+        out.append(s)
+    return "".join(out)
+
+
+def table_cells(line: str) -> list[str]:
+    line = line.strip().replace("\\|", "\x00")
+    return [c.strip().replace("\x00", "\\|") for c in line.strip("|").split("|")]
+
+
+def render(markdown: str, doc_dir: str) -> tuple[str, list[tuple[str, str]]]:
+    """The body HTML, and the contents: each `##` heading's id and text."""
+    lines = markdown.splitlines()
+    out: list[str] = []
+    contents: list[tuple[str, str]] = []
+    i = 0
+    para: list[str] = []
+
+    def flush_para():
+        if para:
+            out.append(f"<p>{inline(' '.join(para), doc_dir)}</p>")
+            para.clear()
+
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            flush_para()
+            lang = stripped[3:].strip()
+            j = i + 1
+            while lines[j].strip() != "```":
+                j += 1
+            code = "\n".join(lines[i + 1:j])
+            i = j + 1
+            if lang == "ssql":
+                first = code.strip().splitlines()[0].strip() if code.strip() else ""
+                target = "PostgreSQL" if first == "// PostgreSQL only" else "SQLite"
+                k = i
+                while k < len(lines) and not lines[k].strip():
+                    k += 1
+                sql = None
+                if k < len(lines) and lines[k].strip() == "```sql":
+                    m = k + 1
+                    while lines[m].strip() != "```":
+                        m += 1
+                    sql = "\n".join(lines[k + 1:m])
+                    i = m + 1
+                out.append('<figure class="example">')
+                out.append(f'<div class="pane ssql"><span class="label">SSQL</span>'
+                           f'<pre lang="sa"><code>{html.escape(code)}</code></pre></div>')
+                if sql is not None:
+                    out.append(f'<div class="pane sql"><span class="label">{target}</span>'
+                               f'<pre><code>{html.escape(sql)}</code></pre></div>')
+                out.append("</figure>")
+            else:
+                out.append(f'<pre class="{html.escape(lang)}"><code>{html.escape(code)}</code></pre>')
+            continue
+        heading = re.match(r"^(#{1,4})\s+(.*)$", line)
+        if heading:
+            flush_para()
+            level, text = len(heading.group(1)), heading.group(2).strip()
+            ident = slug(text)
+            if level == 2:
+                contents.append((ident, text))
+            out.append(f'<h{level} id="{ident}">{inline(text, doc_dir)}</h{level}>')
+            i += 1
+            continue
+        if stripped.startswith("|"):
+            flush_para()
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                rows.append(lines[i])
+                i += 1
+            head = table_cells(rows[0])
+            body = [table_cells(r) for r in rows[2:]]
+            out.append('<div class="table-wrap"><table>')
+            out.append("<thead><tr>" + "".join(f"<th>{inline(c, doc_dir)}</th>" for c in head) + "</tr></thead>")
+            out.append("<tbody>")
+            for r in body:
+                out.append("<tr>" + "".join(f"<td>{inline(c, doc_dir)}</td>" for c in r) + "</tr>")
+            out.append("</tbody></table></div>")
+            continue
+        if re.match(r"^[-*]\s+", stripped):
+            flush_para()
+            out.append("<ul>")
+            while i < len(lines) and re.match(r"^[-*]\s+", lines[i].strip()):
+                out.append(f"<li>{inline(re.sub(r'^[-*]\s+', '', lines[i].strip()), doc_dir)}</li>")
+                i += 1
+            out.append("</ul>")
+            continue
+        if not stripped:
+            flush_para()
+        else:
+            para.append(stripped)
+        i += 1
+    flush_para()
+    return "\n".join(out), contents
+
+
+STYLE = """
+:root { color-scheme: light dark; --ink: #2a1d16; --paper: #fffaf2; --accent: #8c2d19;
+  --rule: #e6d8c6; --pane: #f6ecdd; --pane-sql: #eef0f3; --muted: #6b5a4e; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #efe6da; --paper: #1b1512; --accent: #e3835f; --rule: #3a2f28;
+    --pane: #261d18; --pane-sql: #1e2126; --muted: #b3a294; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+  font: 16px/1.6 Inter, "Noto Sans Devanagari", system-ui, sans-serif; }
+.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); max-width: 78rem; margin: 0 auto; }
+nav.contents { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto;
+  padding: 1.5rem 1rem; font-size: .9rem; border-right: 1px solid var(--rule); }
+nav.contents ol { list-style: none; padding: 0; margin: 0; }
+nav.contents a { color: var(--ink); text-decoration: none; display: block; padding: .15rem 0; }
+nav.contents a:hover { color: var(--accent); }
+main { padding: 1.5rem 2rem 4rem; min-width: 0; }
+h1 { color: var(--accent); margin-top: 0; }
+h2 { color: var(--accent); border-bottom: 2px solid var(--rule); padding-bottom: .25rem; margin-top: 2.5rem; }
+a { color: var(--accent); }
+code, pre { font-family: "JetBrains Mono", "Noto Sans Devanagari", ui-monospace, monospace; }
+p code, li code, td code { background: var(--pane); padding: .05rem .3rem; border-radius: 4px; font-size: .92em; }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
+th, td { border-bottom: 1px solid var(--rule); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: .5rem; margin: 1rem 0; }
+.pane { border-radius: 8px; padding: .5rem .8rem; overflow-x: auto; }
+.pane.ssql { background: var(--pane); }
+.pane.sql { background: var(--pane-sql); }
+.pane pre { margin: 0; font-size: .88rem; line-height: 1.5; }
+.pane.ssql pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-size: .9rem; }
+@media (max-width: 52rem) { .layout { grid-template-columns: 1fr; }
+  nav.contents { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); } }
+@media print { nav.contents, header.site { display: none; } .layout { display: block; }
+  figure.example, tr { break-inside: avoid; } }
+"""
+
+
+def reference_html(markdown: str, version: str) -> str:
+    body, contents = render(markdown, "docs/reference")
+    toc = "\n".join(f'<li><a href="#{ident}">{html.escape(text)}</a></li>' for ident, text in contents)
+    description = ("The whole of SSQL (संस्कृतम् SQL) on one page: every form of the language, "
+                   "its SQL counterpart, and a checked example that compiles to SQLite and PostgreSQL.")
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SSQL Quick Reference • संस्कृतम् SQL {html.escape(version)}</title>
+<meta name="description" content="{html.escape(description)}">
+<meta property="og:title" content="SSQL Quick Reference">
+<meta property="og:description" content="{html.escape(description)}">
+<link rel="canonical" href="{SITE}reference.html">
+<link rel="alternate" type="text/markdown" href="llms-full.txt" title="The quick reference as Markdown">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>{STYLE}</style>
+</head>
+<body>
+<header class="site"><a href="./">SSQL home and playground</a> • version {html.escape(version)} •
+<a href="llms-full.txt">this page as Markdown</a></header>
+<div class="layout">
+<nav class="contents" aria-label="Contents"><ol>
+{toc}
+</ol></nav>
+<main>
+{body}
+</main>
+</div>
+</body>
+</html>
+"""
+
+
+def markdown_with_absolute_links(markdown: str, doc_dir: str) -> str:
+    return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",
+                  lambda m: f"[{m.group(1)}]({absolute_link(m.group(2), doc_dir)})", markdown)
+
+
+def llms_txt(version: str) -> str:
+    return f"""# SSQL (संस्कृतम् SQL)
+
+> SSQL is a relational query language whose every statement is a Samskrutam
+> sentence, written in Devanāgarī. Cases, gender and number carry the
+> meaning: the table is in the ablative ("from the books"), the filter in the
+> instrumental ("by the rule that …"), and the verb agrees in number with
+> what is fetched. The compiler checks that grammar and writes SQL for SQLite
+> and PostgreSQL. Version {version}.
+
+Start with the quick reference: every form of the language beside its SQL
+counterpart, with a complete example for each, all compiled and run on one
+sample database. The full text is in llms-full.txt.
+
+## Docs
+
+- [Quick reference, full text]({SITE}llms-full.txt): the whole language as Markdown, then the constitution
+- [Quick reference, web page]({SITE}reference.html): the same reference as one static page
+- [Constitution]({REPO}/blob/{BRANCH}/docs/reference/constitution.md): the design principles of the language
+- [SSQL for SQL developers]({REPO}/tree/{BRANCH}/docs/tutorials/ssql-for-sql-developers): a tutorial in chapters
+
+## Examples
+
+- [Example projects]({REPO}/tree/{BRANCH}/examples): schemas (`schema.सं`) and queries (`SAMSQL/*.सं`) for each sample database
+- [University Bookstore schema]({REPO}/blob/{BRANCH}/examples/university_bookstore/SAMSQL/schema.सं): the database every quick-reference example runs on
+
+## Optional
+
+- [Playground]({SITE}): compile and run SSQL in the browser
+- [Source]({REPO}): the compiler, the language server and the editor extension
+"""
+
+
+def llms_full_txt(reference_md: str, constitution_md: str, version: str) -> str:
+    return (
+        f"<!-- SSQL {version}: the quick reference, then the constitution. -->\n\n"
+        + markdown_with_absolute_links(reference_md, "docs/reference").rstrip()
+        + "\n\n---\n\n"
+        + markdown_with_absolute_links(constitution_md, "docs/reference").rstrip()
+        + "\n"
+    )
+
+
+def build(repo_root: Path, website_dir: Path, version: str) -> list[Path]:
+    reference_md = (repo_root / "docs" / "reference" / "quick-reference.md").read_text(encoding="utf-8")
+    constitution_md = (repo_root / "docs" / "reference" / "constitution.md").read_text(encoding="utf-8")
+    written = []
+    for name, text in (
+        ("reference.html", reference_html(reference_md, version)),
+        ("llms.txt", llms_txt(version)),
+        ("llms-full.txt", llms_full_txt(reference_md, constitution_md, version)),
+    ):
+        path = website_dir / name
+        if not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8")
+        written.append(path)
+    return written

@@ -298,7 +298,9 @@ impl<'a> AstCodeGen<'a> {
             "समयः" => if is_postgres { Some("CAST(date_trunc('second', CAST(CAST({0} AS TEXT) || CASE WHEN CAST({0} AS TEXT) LIKE '%:%' THEN '' ELSE ' 00:00:00' END AS TIME)) AS TIME)") } else { Some("time") },
             "दिनाङ्कसमयः" => if is_postgres { Some("date_trunc('second', CAST({0} AS TIMESTAMP))") } else { Some("datetime") },
             "युगसमयः" => if is_postgres { Some("CAST(FLOOR(EXTRACT(EPOCH FROM CAST({0} AS TIMESTAMP))) AS BIGINT)") } else { Some("unixepoch") },
-            "प्ररूपितकालः" => Some("strftime"),
+            // `<date>स्य "<format>" इत्यनेन प्ररूपितकालः`: SQLite takes the
+            // format first.
+            "प्ररूपितकालः" => Some("strftime({1}, {0})"),
             // Whole days from the date to today, UTC, on both dialects
             // (PostgreSQL's age() was an interval, SQLite's julianday a
             // fraction, and CURRENT_DATE is local).
@@ -361,6 +363,13 @@ impl<'a> AstCodeGen<'a> {
     /// kept the row that closes the cycle.
     fn path_separator(&self) -> &'static str {
         if self.dialect_name() == "postgres" { "chr(31)" } else { "CHAR(31)" }
+    }
+
+    /// A pure function the program declared: its translation is its body,
+    /// to be filled in, even when the body uses no parameter (0015).
+    fn is_declared_function(&self, s_name: &str) -> bool {
+        let stem = s_name.trim_end_matches("म्").trim_end_matches('ः');
+        self.schema.udf_params.contains_key(s_name) || self.schema.udf_params.contains_key(stem)
     }
 
     fn translate_function_name(&self, s_name: &str) -> String {
@@ -1042,7 +1051,7 @@ impl<'a> AstCodeGen<'a> {
                         let arg_sql_type = self.resolve_expr_sql_type(&obj_clone, table_context);
                         return Ok(self.adaptor.emit_date_part(&trans_name, &arg_sql, arg_sql_type.as_deref()));
                     }
-                    if trans_name.contains("{}") || trans_name.contains("{0}") {
+                    if self.is_declared_function(s_name) || trans_name.contains("{}") || trans_name.contains("{0}") {
                         return Ok(self.format_function_template(&trans_name, &[arg_sql]));
                     } else {
                         return Ok(format!("{}({})", trans_name, arg_sql));
@@ -1260,22 +1269,18 @@ impl<'a> AstCodeGen<'a> {
                         .or_else(|| self.schema.udf_params.get(stem))
                     {
                         let mut ordered = Vec::with_capacity(expected_params.len());
-                        for expected_stem in expected_params {
+                        // A named argument names its parameter in the
+                        // nominative it was declared with.
+                        let expected_names = self
+                            .schema
+                            .udf_param_names
+                            .get(name)
+                            .or_else(|| self.schema.udf_param_names.get(stem));
+                        for (i, expected_stem) in expected_params.iter().enumerate() {
+                            let expected_name = expected_names.and_then(|n| n.get(i));
                             let found = args.iter().find_map(|a| {
                                 if let Expression::NamedArg { param, value } = a {
-                                    let p_stem = param
-                                        .pratipadika
-                                        .trim_end_matches("म्")
-                                        .trim_end_matches('ः');
-                                    let p_text_stem = param
-                                        .text
-                                        .trim_end_matches("म्")
-                                        .trim_end_matches('ः');
-                                    if p_stem == expected_stem
-                                        || p_text_stem == expected_stem
-                                        || &param.text == expected_stem
-                                        || &param.pratipadika == expected_stem
-                                    {
+                                    if Some(&param.text) == expected_name || &param.text == expected_stem {
                                         return Some((**value).clone());
                                     }
                                 }
@@ -1318,7 +1323,7 @@ impl<'a> AstCodeGen<'a> {
                     }
                 }
                 
-                let mut sql = if trans_name.contains("{}") || trans_name.contains("{0}") {
+                let mut sql = if self.is_declared_function(name) || trans_name.contains("{}") || trans_name.contains("{0}") {
                     self.format_function_template(&trans_name, &args_vec)
                 } else if trans_name.contains("(") && args_vec.is_empty() {
                     trans_name.clone()
@@ -1962,7 +1967,7 @@ mod tests {
                             symbol_type: SymbolType::Column,
                             span: None,
                         }),
-                        alias: None,
+                        alias: None, alias_decl: None,
                     }
                 ],
             },

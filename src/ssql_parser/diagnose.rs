@@ -295,7 +295,7 @@ fn genitive_result_pronoun(tokens: &[Token]) -> Option<Diagnosis> {
 /// The retired alias `… इति <name>` before the verb, without `आख्या`.
 fn alias_without_akhya(tokens: &[Token]) -> Option<Diagnosis> {
     tokens.windows(3).position(|w| matches!(w[0], Token::Iti) && is_column_word(&w[1]) && matches!(w[2], Token::FetchVerb(_)))
-        .map(|i| ("a result is named with `आख्या`: `मूल्यस्य योगः सकलमूल्यम् इति आख्या`", i))
+        .map(|i| ("a result is named with `आख्या`: `मूल्यस्य योगः सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम्`", i))
 }
 
 /// An ordering after what is selected: it comes before.
@@ -340,7 +340,7 @@ fn rollback_target(tokens: &[Token]) -> Option<Diagnosis> {
         .map(|i| ("what `प्रति` goes back to is in the accusative: `\"sp\" इति सङ्ग्रहबिन्दुम् प्रति व्यवहारः प्रत्याह्रियताम्`", i))
 }
 
-/// A window function with no window after it: `पूर्वपङ्क्तेः मूल्यम् पूर्वमूल्यम् इति आख्या`.
+/// A window function with no window after it: `पूर्वपङ्क्तेः मूल्यम् पूर्वमूल्यम् इति आख्या पूर्वमूल्य इति नपुंसकलिङ्गम् एकवचनम्`.
 fn window_function_without_window(tokens: &[Token]) -> Option<Diagnosis> {
     const MESSAGE: &str = "a window function (`सघनश्रेणी`, `भागाङ्कः`, `पूर्वपङ्क्तेः …`) is computed over a window, given after it with `यत्र`: `पूर्वपङ्क्तेः मूल्यम् यत्र मूल्यस्य अनुसारम् आरोहक्रमेण`";
     for (i, t) in tokens.iter().enumerate() {
@@ -359,6 +359,77 @@ fn window_function_without_window(tokens: &[Token]) -> Option<Diagnosis> {
 }
 
 /// The message for a statement whose parse failed, if one of these applies.
+fn is_gender(t: &Token) -> bool {
+    matches!(t, Token::Pumlingam | Token::Strilingam | Token::Napumsakalingam)
+}
+
+fn is_type(t: &Token) -> bool {
+    matches!(t, Token::Purnankah | Token::Vakyam | Token::Vastavikah | Token::Dinankah | Token::Dvaitam)
+}
+
+/// A Sanskrit name given with `इति आख्या` that does not declare its stem,
+/// gender and number; the declaration is required (constitution §२.4).
+fn undeclared_name(tokens: &[Token]) -> Option<Diagnosis> {
+    let declared_at = |i: usize| {
+        tokens.get(i).map_or(false, is_column_word)
+            && matches!(tokens.get(i + 1), Some(Token::Iti))
+            && tokens.get(i + 2).map_or(false, is_gender)
+    };
+    // A name in a query's results.
+    let undeclared = (0..tokens.len().saturating_sub(2)).find(|&i| {
+        !matches!(tokens[i], Token::StringLit(_) | Token::Karyam)
+            && !is_type(&tokens[i])
+            && matches!(tokens[i + 1], Token::Iti)
+            && matches!(tokens[i + 2], Token::Aakhya)
+            && !declared_at(i + 3)
+    });
+    if let Some(i) = undeclared {
+        return Some(("a name given with `इति आख्या` declares its stem, gender and number: `परिमाणस्य योगः परिमाणयोगः इति आख्या परिमाणयोग इति पुंलिङ्गम् एकवचनम्`", i + 2));
+    }
+    // A quoted name in a query's results is the database's own name, so it
+    // has no stem to declare; in a definition (`… इति पटलम् "books" इति आख्या
+    // पुस्तक इति …`) the quoted name comes after the kind of thing defined.
+    let quoted = (1..tokens.len().saturating_sub(2)).find(|&i| {
+        matches!(tokens[i], Token::StringLit(_))
+            && !is_type(&tokens[i - 1])
+            && !matches!(tokens[i - 1], Token::Patalam | Token::Suchi | Token::Karyam)
+            && !matches!(&tokens[i - 1], Token::Identifier(w) if w == "दृश्यम्")
+            && matches!(tokens[i + 1], Token::Iti)
+            && matches!(tokens[i + 2], Token::Aakhya)
+            && declared_at(i + 3)
+    });
+    if let Some(i) = quoted {
+        return Some(("a quoted name is the database's own name, and declares nothing: end it at `इति आख्या`, or give a Samskrutam name with its stem, gender and number", i + 3));
+    }
+    // A name in a query's results declared dual or plural; a named query,
+    // which starts its statement, may be plural.
+    let many = (1..tokens.len().saturating_sub(6)).find(|&i| {
+        !matches!(tokens[i - 1], Token::Purnadanda)
+            && is_column_word(&tokens[i])
+            && matches!(tokens[i + 1], Token::Iti)
+            && matches!(tokens[i + 2], Token::Aakhya)
+            && declared_at(i + 3)
+            && matches!(tokens[i + 6], Token::Dvivachanam | Token::Bahuvachanam)
+    });
+    if let Some(i) = many {
+        return Some(("a name in a query's results names one value in each row, so it is singular: declare it `एकवचनम्`", i + 6));
+    }
+    // A pure function's own name.
+    if let Some(i) = tokens.windows(2).position(|w| matches!(w[0], Token::Karyam) && matches!(w[1], Token::CreateVerb)) {
+        return Some(("a pure function declares its stem, gender and number, as a table does: `द्विगुणितम् इति शुद्धम् कार्यम् इति आख्या द्विगुणित इति नपुंसकलिङ्गम् एकवचनम् रच्यताम्`", i + 1));
+    }
+    // A parameter: `<name> इति <type>` with no `इति आख्या` after it.
+    if tokens.iter().any(|t| matches!(t, Token::Karyam)) {
+        if let Some(i) = tokens.windows(4).position(|w| {
+            is_column_word(&w[0]) && matches!(w[1], Token::Iti) && is_type(&w[2]) && !matches!(w[3], Token::Iti | Token::StringLit(_))
+        }) {
+            // The return type (`यत्र वास्तविकः प्रतिदीयते`) has no name before it.
+            return Some(("a parameter declares its stem, gender and number, as an attribute does: `मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् दीयते`", i + 3));
+        }
+    }
+    None
+}
+
 pub(crate) fn diagnose(tokens: &[Token]) -> Option<String> {
     if tokens.is_empty() {
         return Some("there is nothing to compile: an SSQL statement ends in `।`, such as `पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।`".to_string());
@@ -387,5 +458,6 @@ pub(crate) fn diagnose(tokens: &[Token]) -> Option<String> {
         .or_else(|| nominative_argument(tokens))
         .or_else(|| index_pronoun(tokens))
         .or_else(|| rollback_target(tokens))
+        .or_else(|| undeclared_name(tokens))
         .map(|(message, at)| format!("{} at {}..{}", message, at, at + 1))
 }

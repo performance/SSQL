@@ -121,6 +121,18 @@ pub struct HavingClause {
 pub struct SelectItem {
     pub expr: Expression,
     pub alias: Option<String>,
+    /// The stem, gender and number a Sanskrit alias declares
+    /// (`<alias> इति आख्या <stem> इति <gender> <number>`); None for a quoted
+    /// alias, which introduces no Sanskrit word.
+    pub alias_decl: Option<NameDecl>,
+}
+
+/// A declared stem, gender and number (`<stem> इति <gender> <number>`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NameDecl {
+    pub stem: String,
+    pub gender: crate::types::Linga,
+    pub number: crate::types::Vachana,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,11 +251,15 @@ pub enum DdlStatement {
 pub struct UdfParam {
     pub name: Identifier,
     pub data_type: DataType,
+    /// `<name> इति <type> इति आख्या <stem> इति <gender> <number>`.
+    pub decl: NameDecl,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateUdfStatement {
     pub name: Identifier,
+    /// `<name> इति शुद्धम् कार्यम् ["sql"] इति आख्या <stem> इति <gender> <number>`.
+    pub decl: NameDecl,
     pub sql_name: Option<String>,
     pub return_type: DataType,
     pub params: Vec<UdfParam>,

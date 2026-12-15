@@ -213,7 +213,7 @@ The same adjective empties a column in an UPDATE: `पुस्तकेषु �
 | `इत्यनयोः` | षष्ठी / सप्तमी द्विवचनम् | Of / among these two (BETWEEN, two-value IN, two-branch set operations) |
 | `इत्येषु` | सप्तमी बहुवचनम् | Among these (IN) |
 | `तस्मात्` | पञ्चमी | Ablative, anaphoric (from that [just-named]...) - ALTER TABLE RENAME |
-| `इति` | - | Quotation marker: names a thing (`… इति पटलम्`), closes a group (`यत् … इति`), and with `आख्या` gives an alias (`<expr> <alias> इति आख्या`) |
+| `इति` | - | Quotation marker: names a thing (`… इति पटलम्`), closes a group (`यत् … इति`), and with `आख्या` gives an alias (`<expr> <alias> इति आख्या <stem> इति <gender> एकवचनम्`) |
 
 The pronouns are the masculine/neuter forms of इदम्; with a feminine column
 they are `इत्यस्याः` (genitive and ablative), `इत्यनया` and `इत्यासु`.

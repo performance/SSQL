@@ -5,6 +5,8 @@
     { "word": "औसत", "why": "Hindi/Urdu (from Arabic awsaṭ), not Sanskrit", "use": "माध्यम्", "retired_keyword": true },
     { "word": "कपात", "why": "Marathi for 'deduction', not Sanskrit", "use": "व्यवकलनम् / कर्तनम्" },
     { "word": "क्लॉज", "why": "English 'clause' in Devanagari", "use": "खण्डः" },
+    { "word": "शर्त", "why": "Hindi/Urdu (from Arabic šarṭ) for 'condition', not Sanskrit", "use": "नियमः" },
+    { "word": "डेटा", "why": "English 'data' in Devanagari", "use": "दत्तांशः" },
     { "word": "बाहिर", "why": "Hindi for 'outside'", "use": "बाह्य" },
     { "word": "ईपत्र", "why": "English 'e-' prefix", "use": "विद्युत्पत्रम्" },
     { "word": "पिज्जा", "why": "transliterated loan", "use": "पिष्टकम्" },

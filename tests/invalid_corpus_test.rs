@@ -33,16 +33,16 @@ fn test_invalid_query_corpus() {
             let query_text = fs::read_to_string(&path)
                 .expect(&format!("Failed to read query file {:?}", path));
 
-            // Each case names the error it must fail with (`-- expect: …` on
+            // Each case names the error it must fail with (`// expect: …` on
             // its first line), so it cannot pass by failing for an unrelated
             // reason (an unknown table, say); `schema.सं` beside them declares
             // the tables they use.
             let expected = query_text
                 .lines()
                 .next()
-                .and_then(|l| l.strip_prefix("-- expect:"))
+                .and_then(|l| l.strip_prefix("// expect:"))
                 .map(str::trim)
-                .unwrap_or_else(|| panic!("{:?} has no `-- expect: <error>` first line", path.file_name().unwrap()));
+                .unwrap_or_else(|| panic!("{:?} has no `// expect: <error>` first line", path.file_name().unwrap()));
             // Against the schema beside the cases, as the CLI and the
             // playground compile; `compile_ssql_string` loads none, so every
             // check that needs the tables (a table's case, say) never ran.

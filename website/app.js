@@ -7,7 +7,7 @@
  *   gutter markers, interactive hover/cursor grammar help, and autocomplete (`Ctrl+Space`)
  * - Provides a 7-category Chip Palette covering all SSQL keywords & declined schema stems
  * - Renders all 10 tutorial chapters (`data/content.json`) with runnable end-of-chapter exercises
- * - Renders direct download links (`/downloads/*`) and the inline 10-pillar SSQL Constitution
+ * - Renders direct download links (`/downloads/*`) and the inline SSQL Constitution
  */
 
 import initWasm, {
@@ -64,7 +64,7 @@ const FEATURED_SCENARIOS = {
     आपणस्य नाम इति समूहेन
     विक्रयणस्य सकलमूल्यस्य योगः ३० इत्यस्मात् अधिकः अस्ति इति समूहनियमेन
     विक्रयणस्य सकलमूल्यस्य योगः अवरोहः इति क्रमेण
-    आपणस्य नाम च विक्रयणस्य सकलमूल्यस्य योगः आपणराजस्वम् इति आख्या च
+    आपणस्य नाम च विक्रयणस्य सकलमूल्यस्य योगः आपणराजस्वम् इति आख्या आपणराजस्व इति नपुंसकलिङ्गम् एकवचनम् च
 आह्रियेताम् ।`,
   },
   window_rank: {
@@ -76,7 +76,7 @@ const FEATURED_SCENARIOS = {
     शीर्षकम् च
     भाषा च
     मूल्यम् च
-    श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या च
+    श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या मूल्यश्रेणी इति स्त्रीलिङ्गम् एकवचनम् च
 आह्रियन्ताम् ।`,
   },
   cte_join: {
@@ -87,7 +87,7 @@ const FEATURED_SCENARIOS = {
     ssql: `समीक्षितपुस्तकानि इति आख्या समीक्षितपुस्तक इति नपुंसकलिङ्गम् बहुवचनम्
     समीक्षाभ्यः
     पुस्तकसङ्ख्या इति समूहेन
-    पुस्तकसङ्ख्या च सङ्ख्यायाः गणना समीक्षागणना इति आख्या च
+    पुस्तकसङ्ख्या च सङ्ख्यायाः गणना समीक्षागणना इति आख्या समीक्षागणना इति स्त्रीलिङ्गम् एकवचनम् च
 आह्रियेताम् ।
 
 पुस्तकेभ्यः
@@ -100,14 +100,16 @@ const FEATURED_SCENARIOS = {
     description:
       "Define a two parameter Pure UDF करसहितमूल्यम् whose parameters are given with the dual passive दीयेते, and invoke it in SELECT using मूल्यम् च ५ च प्रदाय.",
     sample_sql: "SELECT title, price\nFROM books\nWHERE price > 25\nORDER BY price DESC\nLIMIT 5;",
-    ssql: `करसहितमूल्यम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
-    मूल्यम् इति वास्तविकः च करः इति वास्तविकः च दीयेते
+    ssql: `करसहितमूल्यम् इति शुद्धम् कार्यम् इति आख्या करसहितमूल्य इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च
+    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च
+    करः इति वास्तविकः इति आख्या कर इति पुंलिङ्गम् एकवचनम् च
+    दीयेते
     मूल्यम् च करः च इत्यनयोः योगः इति उत्तरम् प्रतिदीयताम्
 इति कार्यम् ।
 
 पुस्तकेभ्यः
     शीर्षकम् च
-    मूल्यम् च ५ च प्रदाय करसहितमूल्यम् सकलमूल्यम् इति आख्या च
+    मूल्यम् च ५ च प्रदाय करसहितमूल्यम् सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम् च
 आह्रियेताम् ।`,
   },
   concordance_err: {
@@ -2315,8 +2317,11 @@ function renderCodeBlockCard(cb) {
 }
 
 function renderListLinesToHtml(lines) {
-  const isOrdered = /^\d+\.\s+/.test(lines[0].trim());
+  const firstNumber = lines[0].trim().match(/^(\d+)\.\s+/);
+  const isOrdered = Boolean(firstNumber);
   const tag = isOrdered ? "ol" : "ul";
+  // A list split by a table or paragraph continues its numbering.
+  const start = isOrdered && firstNumber[1] !== "1" ? ` start="${firstNumber[1]}"` : "";
   const items = [];
   for (const rawLine of lines) {
     const l = rawLine.trim();
@@ -2329,7 +2334,7 @@ function renderListLinesToHtml(lines) {
       items.push(l);
     }
   }
-  return `<${tag}>${items.map((item) => `<li>${formatInlineMarkdown(item)}</li>`).join("")}</${tag}>`;
+  return `<${tag}${start}>${items.map((item) => `<li>${formatInlineMarkdown(item)}</li>`).join("")}</${tag}>`;
 }
 
 function renderMarkdownToHtml(md) {
@@ -2732,6 +2737,10 @@ function renderConstitutionSection() {
   if (headingEl && contentData.constitution.title) {
     headingEl.textContent = contentData.constitution.title;
   }
+  const introEl = document.getElementById("constitution-intro");
+  if (introEl && contentData.constitution.intro) {
+    introEl.textContent = contentData.constitution.intro;
+  }
 
   container.innerHTML = "";
   const articles = contentData.constitution.articles || [];
@@ -2739,8 +2748,10 @@ function renderConstitutionSection() {
     const card = document.createElement("article");
     card.className = "constitution-card";
     const sub = art.subtitle ? `: ${escapeHtml(art.subtitle)}` : "";
+    const num = art.number ? `${escapeHtml(art.number)}. ` : "";
+    const english = art.english ? ` (${escapeHtml(art.english)})` : "";
     card.innerHTML = `
-      <h3>${escapeHtml(art.number)}. <code>${escapeHtml(art.sanskrit)}</code> (${escapeHtml(art.english)})${sub}</h3>
+      <h3>${num}<code>${escapeHtml(art.sanskrit)}</code>${english}${sub}</h3>
       <div class="constitution-body">${renderMarkdownToHtml(art.body)}</div>
     `;
     container.appendChild(card);

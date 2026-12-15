@@ -60,7 +60,7 @@ We calculate revenue as the sum of `units * product_price` for each store.
   * We join the `products` table using `उत्पादैः सह ... इति मेलनेन`.
   * We group by the store name using `क्रीडनकभाण्डारस्य नाम इति समूहेन`.
   * The selected fields are the store name (`क्रीडनकभाण्डारस्य नाम`) and the calculated revenue.
-  * In SSQL, math operations use postfix notation: `units * price` becomes `विक्रयस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम्`. We wrap this inside a sum aggregate `इत्यस्य योगः राजस्वम् इति आख्या`.
+  * In SSQL, math operations use postfix notation: `units * price` becomes `विक्रयस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम्`. We wrap this inside a sum aggregate `इत्यस्य योगः राजस्वम् इति आख्या राजस्व इति नपुंसकलिङ्गम् एकवचनम्`.
   * Since we select exactly 2 columns, we use the dual fetch verb `आह्रियेताम्`.
 * **Query** (`queries/q2_revenue_per_store.सं`):
   ```sanskrit
@@ -68,7 +68,7 @@ We calculate revenue as the sum of `units * product_price` for each store.
       क्रीडनकभाण्डारैः सह विक्रयस्य भाण्डारसङ्ख्या क्रीडनकभाण्डारस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
       उत्पादैः सह विक्रयस्य उत्पादसङ्ख्या उत्पादस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
       क्रीडनकभाण्डारस्य नाम इति समूहेन
-      विक्रयस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम् इत्यस्य योगः राजस्वम् इति आख्या च
+      विक्रयस्य मात्रा च उत्पादस्य मूल्यम् च इत्यनयोः गुणनम् इत्यस्य योगः राजस्वम् इति आख्या राजस्व इति नपुंसकलिङ्गम् एकवचनम् च
       क्रीडनकभाण्डारस्य नाम च
       आह्रियेताम् ।
   ```

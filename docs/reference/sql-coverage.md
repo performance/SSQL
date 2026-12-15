@@ -6,7 +6,7 @@
 |---------|-------------|-------------|--------|
 | SELECT columns | `SELECT a, b` | ✅ Implemented | ✅ |
 | SELECT * | `SELECT *` | ✅ Implemented | ✅ |
-| Column aliases | `SELECT a AS b` | ✅ Implemented (`<expr> <alias> इति आख्या`) | ✅ |
+| Column aliases | `SELECT a AS b` | ✅ Implemented (`<expr> <alias> इति आख्या <stem> इति <gender> एकवचनम्`) | ✅ |
 | FROM clause | `FROM table` | ✅ Implemented | ✅ |
 | Table aliases | `FROM t AS alias` | ✅ Not needed: a column names its table in the genitive singular (`पुस्तकस्य शीर्षकम्`); a second role of one table is a CTE | ✅ |
 | WHERE clause | `WHERE x = 1` | ✅ Implemented | ✅ |

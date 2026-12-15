@@ -128,6 +128,11 @@ pub struct Schema {
     pub aliases: HashMap<String, String>,
     pub functions: HashMap<String, String>,
     pub udf_params: HashMap<String, Vec<String>>,
+    /// The declared nominative of each parameter, in order, by function
+    /// name: a named argument (`<param> इत्यस्य मूल्यम् …`) is matched by it.
+    pub udf_param_names: HashMap<String, Vec<String>>,
+    /// The declared gender of each pure function, by its name and stem.
+    pub udf_genders: HashMap<String, Linga>,
     /// CTEs and views: their columns are named by their query (often by an
     /// alias), with no declared stem.
     pub derived_tables: std::collections::HashSet<String>,
@@ -163,16 +168,13 @@ impl Schema {
                 let mut fields = HashMap::new();
                 let mut column_form_map = HashMap::new();
                 let mut param_stems = Vec::new();
+                let mut param_names = Vec::new();
 
                 for (idx, param) in udf_stmt.params.iter().enumerate() {
                     let p_text = &param.name.text;
-                    let p_stem = param
-                        .name
-                        .pratipadika
-                        .trim_end_matches("म्")
-                        .trim_end_matches('ः')
-                        .to_string();
+                    let p_stem = param.decl.stem.clone();
                     param_stems.push(p_stem.clone());
+                    param_names.push(p_text.clone());
 
                     let placeholder = format!("({{{}}})", idx);
                     let sql_type = match &param.data_type {
@@ -184,13 +186,7 @@ impl Schema {
                         crate::ast::DataType::Custom(_) => "text",
                     }
                     .to_string();
-                    let p_gender = if p_text.ends_with("म्") {
-                        Linga::Neuter
-                    } else if p_text.ends_with('ा') || p_text.ends_with('ी') {
-                        Linga::Feminine
-                    } else {
-                        Linga::Masculine
-                    };
+                    let p_gender = param.decl.gender;
 
                     let col_info = ColumnInfo {
                         sql_name: placeholder,
@@ -210,13 +206,11 @@ impl Schema {
                     );
                     column_form_map.insert(Self::normalize_sanskrit_word(&p_stem), p_stem.clone());
 
-                    for g in [Linga::Masculine, Linga::Feminine, Linga::Neuter] {
-                        for v in [Vachana::Eka, Vachana::Bahu] {
-                            if let Ok(forms) = morphology.decline_with_gender(&p_stem, g, v) {
-                                for (_, form) in forms.forms {
-                                    column_form_map
-                                        .insert(Self::normalize_sanskrit_word(&form), p_stem.clone());
-                                }
+                    for v in [Vachana::Eka, Vachana::Bahu] {
+                        if let Ok(forms) = morphology.decline_with_gender(&p_stem, p_gender, v) {
+                            for (_, form) in forms.forms {
+                                column_form_map
+                                    .insert(Self::normalize_sanskrit_word(&form), p_stem.clone());
                             }
                         }
                     }
@@ -235,6 +229,13 @@ impl Schema {
                     },
                 );
 
+                // A pure function gives the same value for the same inputs
+                // (constitution §६), so its body works only on what it is
+                // given (0015).
+                if let Some(why) = impurity(&udf_stmt.body) {
+                    bail!("the function `{}` {}", udf_stmt.name.text, why);
+                }
+
                 let mut body_expr = udf_stmt.body.clone();
                 crate::ast::AstNode::lower_expression(&mut body_expr);
 
@@ -250,22 +251,18 @@ impl Schema {
 
                 let template = format!("({})", body_sql);
                 let name_text = udf_stmt.name.text.clone();
-                let name_stem = udf_stmt
-                    .name
-                    .pratipadika
-                    .trim_end_matches("म्")
-                    .trim_end_matches('ः')
-                    .to_string();
+                let name_stem = udf_stmt.decl.stem.clone();
 
-                self.functions.insert(name_text.clone(), template.clone());
-                self.functions.insert(udf_stmt.name.pratipadika.clone(), template.clone());
-                self.functions.insert(name_stem.clone(), template.clone());
-                self.udf_params.insert(name_text.clone(), param_stems.clone());
-                self.udf_params.insert(udf_stmt.name.pratipadika.clone(), param_stems.clone());
-                self.udf_params.insert(name_stem, param_stems.clone());
+                for key in [&name_text, &name_stem] {
+                    self.functions.insert(key.clone(), template.clone());
+                    self.udf_params.insert(key.clone(), param_stems.clone());
+                    self.udf_param_names.insert(key.clone(), param_names.clone());
+                    self.udf_genders.insert(key.clone(), udf_stmt.decl.gender);
+                }
                 if let Some(sql_alias) = &udf_stmt.sql_name {
                     self.functions.insert(sql_alias.clone(), template);
                     self.udf_params.insert(sql_alias.clone(), param_stems);
+                    self.udf_param_names.insert(sql_alias.clone(), param_names);
                 }
                 continue;
             }
@@ -508,6 +505,17 @@ impl Schema {
         forms.dedup();
         let near = crate::diagnostics::nearest(word, forms.iter().map(String::as_str)).into_iter().map(str::to_string).collect();
         (near, nominatives)
+    }
+
+    /// The declared gender of a named query that holds one value, used as a
+    /// value (`कठिनता कठिनतामाध्यम् इत्यस्मात् अधिका`): the word is the
+    /// nominative singular of its declaration.
+    pub fn named_value_gender(&self, word: &str) -> Option<Linga> {
+        let mut m = crate::morphology::MorphologyEngine::new().ok()?;
+        self.tables.values().find_map(|info| {
+            let declined = m.decline_with_gender(&info.pratipadika, info.gender, Vachana::Eka).ok()?;
+            (declined.forms.get(&Vibhakti::Prathama)? == word).then_some(info.gender)
+        })
     }
 
     /// The declared tables by their nominative plural (sorted), for a
@@ -802,21 +810,6 @@ fn normalize_sanskrit_word(text: &str) -> String {
         }
     }
 
-    /// The gender a name shows in its nominative singular: `-म्` neuter,
-    /// `-ः` masculine, `-ा`/`-ी` feminine; None for an ending that does not
-    /// tell (a consonant stem's `नाम`).
-    fn gender_of_name(name: &str) -> Option<Linga> {
-        if name.ends_with("म्") {
-            Some(Linga::Neuter)
-        } else if name.ends_with('ः') {
-            Some(Linga::Masculine)
-        } else if name.ends_with('ा') || name.ends_with('ी') {
-            Some(Linga::Feminine)
-        } else {
-            None
-        }
-    }
-
     /// Dynamically register a CTE and infer its column types/genders from SELECT items
     ///
     /// `joined_table_contexts` are the pratipadikas of the CTE's own JOINed
@@ -930,6 +923,9 @@ fn normalize_sanskrit_word(text: &str) -> String {
             // references a nonexistent column downstream.
             let has_alias = item.alias.is_some();
             let mut resolved_sql_name = field_name.clone();
+            // The stem, when it is known: an attribute's declared stem, or
+            // the stem an alias declares.
+            let mut known_stem: Option<String> = None;
 
             // Simple lookup if expr is a direct identifier or field access
             let lookup_field = match &item.expr {
@@ -996,6 +992,7 @@ fn normalize_sanskrit_word(text: &str) -> String {
                             col_gender = col_info.gender;
                             if !has_alias {
                                 resolved_sql_name = col_info.sql_name.clone();
+                                known_stem = Some(col_info.pratipadika.clone());
                             }
                             resolved = true;
                             break;
@@ -1007,24 +1004,21 @@ fn normalize_sanskrit_word(text: &str) -> String {
                 }
             }
 
-            // An alias is a word of its own and agrees in its own gender
-            // (`पुस्तकगणना` feminine, though a count of books); a computed
-            // column used to be neuter whatever its name.
-            if has_alias {
-                if let Some(g) = Self::gender_of_name(&field_name) {
-                    col_gender = g;
-                }
+            // An alias is a word of its own, with the stem and gender it
+            // declares (`पुस्तकगणना` feminine, though a count of books).
+            if let Some(decl) = &item.alias_decl {
+                col_gender = decl.gender;
+                known_stem = Some(decl.stem.clone());
             }
 
-            // Decline the inferred field name and populate column_form_map
-            let mut col_stem = field_name.clone();
-            if col_gender == Linga::Masculine && col_stem.ends_with("ः") {
-                col_stem = col_stem.strip_suffix("ः").unwrap_or(&col_stem).to_string();
-            } else if col_gender == Linga::Feminine && col_stem.ends_with("ा") {
-                col_stem = col_stem.strip_suffix("ा").unwrap_or(&col_stem).to_string();
-            } else if col_gender == Linga::Neuter && col_stem.ends_with("म्") {
-                col_stem = col_stem.strip_suffix("म्").unwrap_or(&col_stem).to_string();
-            }
+            // Decline the field's stem and populate column_form_map. Only a
+            // name that is not a Sanskrit word (a quoted alias, an unnamed
+            // computed value) has no known stem; it is never declined into
+            // a Sanskrit form.
+            let col_stem = match known_stem {
+                Some(stem) => stem,
+                None => field_name.clone(),
+            };
 
             if let Ok(forms) = morphology.decline_with_gender(&col_stem, col_gender, Vachana::Eka) {
                 for (_, form) in forms.forms {
@@ -1059,5 +1053,68 @@ fn normalize_sanskrit_word(text: &str) -> String {
         });
 
         Ok(())
+    }
+}
+
+/// Why a pure function's body is not pure, or None when it is: it may not
+/// read the clock, draw a random number, read a table, or combine rows.
+fn impurity(expr: &crate::ast::Expression) -> Option<String> {
+    use crate::ast::Expression as E;
+    match expr {
+        // `यादृच्छिकः` is read as a bare word and becomes a call later.
+        E::Identifier(id) if id.text == "यादृच्छिकः" => impurity(&E::FunctionCall {
+            name: id.text.clone(),
+            args: vec![],
+            window: None,
+            pronoun_token: None,
+        }),
+        E::FunctionCall { name, args, window, .. } => {
+            match name.as_str() {
+                "अद्यतनक्षणः" | "अद्यतनदिनाङ्कः" | "अद्यतनसमयः" => {
+                    return Some(format!(
+                        "reads the clock (`{}`). A pure function gives the same value for the same inputs, so the time is one of its inputs: declare a parameter for it, and give `{}` where the function is called",
+                        name, name
+                    ));
+                }
+                "यादृच्छिकः" => {
+                    return Some("draws a random number (`यादृच्छिकः`), which is different on each call. A pure function gives the same value for the same inputs, so the number is one of its inputs: declare a parameter for it, and give `यादृच्छिकः` where the function is called".to_string());
+                }
+                _ => {}
+            }
+            if window.is_some() {
+                return Some(format!(
+                    "computes `{}` over a frame of rows. A pure function works on the values it is given, one call at a time",
+                    name
+                ));
+            }
+            args.iter().find_map(impurity)
+        }
+        E::Aggregate { func, .. } => {
+            let word = match func {
+                crate::ast::AggFunc::Sum => "योगः",
+                crate::ast::AggFunc::Count => "गणना",
+                crate::ast::AggFunc::Avg => "माध्यम्",
+                crate::ast::AggFunc::Max => "महत्तमम्",
+                crate::ast::AggFunc::Min => "लघुतमम्",
+            };
+            Some(format!(
+                "combines rows (`{}`). A pure function works on the values it is given, one call at a time; the rows are combined in the query that calls it",
+                word
+            ))
+        }
+        E::Subquery(_) | E::SetOp(_) | E::Exists { .. } => Some(
+            "reads a table. A pure function works on the values it is given; a value from a table is given to it where it is called".to_string(),
+        ),
+        E::BinaryOp { left, right, .. }
+        | E::LogicalOp { left, right, .. }
+        | E::SanskritComparison { left, right, .. } => impurity(left).or_else(|| impurity(right)),
+        E::FieldAccess { object, .. } => impurity(object),
+        E::Case { cases } => cases.iter().find_map(|arm| {
+            arm.condition.as_deref().and_then(impurity).or_else(|| impurity(&arm.result))
+        }),
+        E::Cast { expr, .. } => impurity(expr),
+        E::Between { expr, low, high, .. } => impurity(expr).or_else(|| impurity(low)).or_else(|| impurity(high)),
+        E::NamedArg { value, .. } => impurity(value),
+        E::Identifier(_) | E::Literal(_) | E::Wildcard => None,
     }
 }

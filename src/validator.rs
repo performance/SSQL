@@ -460,15 +460,10 @@ impl<'a> Validator<'a> {
                 
                 let mut cols = Vec::new();
                 for col in &dql.select.columns {
-                    // An aliased column is that noun (`… स्तरः इति आख्या`), so
-                    // its gender is the alias's, read from its nominative
-                    // ending; a physical alias (`"level"`) has none.
-                    let alias_gender = col.alias.as_deref().and_then(|a| {
-                        if a.ends_with("म्") { Some(Linga::Neuter) }
-                        else if a.ends_with('ः') { Some(Linga::Masculine) }
-                        else if a.ends_with('ा') || a.ends_with('ी') { Some(Linga::Feminine) }
-                        else { None }
-                    });
+                    // An aliased column is that noun (`… स्तरः इति आख्या स्तर इति
+                    // पुंलिङ्गम् एकवचनम्`), with the gender it declares; a
+                    // physical alias (`"level"`) has none.
+                    let alias_gender = col.alias_decl.as_ref().map(|d| d.gender);
                     let (expr_gender, vachana) = self.get_expr_gender_and_vachana(&col.expr);
                     let gender = alias_gender.or(expr_gender);
                     let sql_type = self.get_expr_sql_type(&col.expr);
@@ -947,12 +942,9 @@ impl<'a> Validator<'a> {
                     "HOUR" => Some(Linga::Feminine),
                     // The previous / next row's value has the column's gender.
                     "LAG" | "LEAD" => return args.first().map(|a| self.get_expr_gender_and_vachana(a)).unwrap_or((None, None)),
-                    // Any other function word (a declared binding or pure UDF)
-                    // by its nominative ending; unknown otherwise, never guessed.
-                    other if other.ends_with("म्") => Some(Linga::Neuter),
-                    other if other.ends_with('ः') => Some(Linga::Masculine),
-                    other if other.ends_with('ा') || other.ends_with('ी') => Some(Linga::Feminine),
-                    _ => None,
+                    // A pure function has the gender it was declared with;
+                    // any other word's is unknown, never guessed.
+                    other => self.schema.udf_genders.get(other).copied(),
                 };
                 (gender, Some(Vachana::Eka))
             }
@@ -1560,16 +1552,13 @@ impl<'a> Validator<'a> {
                         } else {
                             let mut matches = Self::pronoun_matches(p, gender, vachana);
                             if !matches && !matches!(**right, Expression::Literal(_)) {
-                                let (mut r_gender, r_vachana) = self.get_expr_gender_and_vachana(right);
+                                let (mut r_gender, mut r_vachana) = self.get_expr_gender_and_vachana(right);
                                 if r_gender.is_none() {
+                                    // A named query that holds one value has
+                                    // the gender it was declared with.
                                     if let Expression::Identifier(r_id) = &**right {
-                                        if r_id.text.ends_with("म्") {
-                                            r_gender = Some(Linga::Neuter);
-                                        } else if r_id.text.ends_with('ः') {
-                                            r_gender = Some(Linga::Masculine);
-                                        } else if r_id.text.ends_with('ा') {
-                                            r_gender = Some(Linga::Feminine);
-                                        }
+                                        r_gender = self.schema.named_value_gender(&r_id.text);
+                                        r_vachana = r_gender.map(|_| Vachana::Eka);
                                     }
                                 }
                                 if let Some(rg) = r_gender {
@@ -1922,7 +1911,7 @@ mod tests {
         validator.current_table_context = Some("विभाग".to_string());
         
         let ast = AstNode::Statement(crate::ast::Statement::Dql(DqlStatement {
-            select: SelectClause { columns: vec![SelectItem { expr: left.clone(), alias: None }], distinct: false },
+            select: SelectClause { columns: vec![SelectItem { expr: left.clone(), alias: None, alias_decl: None }], distinct: false },
             source: SourceClause {
                 derived: None,
                 table: Identifier {
@@ -1969,7 +1958,7 @@ mod tests {
         };
         
         let ast_invalid_p = AstNode::Statement(crate::ast::Statement::Dql(DqlStatement {
-            select: SelectClause { columns: vec![SelectItem { expr: left.clone(), alias: None }], distinct: false },
+            select: SelectClause { columns: vec![SelectItem { expr: left.clone(), alias: None, alias_decl: None }], distinct: false },
             source: SourceClause {
                 derived: None,
                 table: Identifier {
@@ -2018,7 +2007,7 @@ mod tests {
         };
         
         let ast_invalid_adj = AstNode::Statement(crate::ast::Statement::Dql(DqlStatement {
-            select: SelectClause { columns: vec![SelectItem { expr: left.clone(), alias: None }], distinct: false },
+            select: SelectClause { columns: vec![SelectItem { expr: left.clone(), alias: None, alias_decl: None }], distinct: false },
             source: SourceClause {
                 derived: None,
                 table: Identifier {
@@ -2110,7 +2099,7 @@ mod tests {
                             symbol_type: SymbolType::Column,
                             span: None,
                         }),
-                        alias: None,
+                        alias: None, alias_decl: None,
                     }
                 ],
                 distinct: false,
@@ -2162,7 +2151,7 @@ mod tests {
         };
         let field_access_ast = AstNode::Statement(crate::ast::Statement::Dql(DqlStatement {
             select: SelectClause {
-                columns: vec![crate::ast::SelectItem { expr: field_access_expr, alias: None }],
+                columns: vec![crate::ast::SelectItem { expr: field_access_expr, alias: None, alias_decl: None }],
                 distinct: false,
             },
             source: SourceClause {
@@ -2208,7 +2197,7 @@ mod tests {
                         symbol_type: SymbolType::Column,
                         span: None,
                     }),
-                    alias: None,
+                    alias: None, alias_decl: None,
                 }],
                 distinct: false,
             },
@@ -2248,7 +2237,7 @@ mod tests {
                         symbol_type: SymbolType::Column,
                         span: None,
                     }),
-                    alias: None,
+                    alias: None, alias_decl: None,
                 }],
                 distinct: false,
             },
@@ -2289,7 +2278,7 @@ mod tests {
                             symbol_type: SymbolType::Column,
                             span: None,
                         }),
-                        alias: None,
+                        alias: None, alias_decl: None,
                     },
                     crate::ast::SelectItem {
                         expr: Expression::Identifier(Identifier {
@@ -2299,7 +2288,7 @@ mod tests {
                             symbol_type: SymbolType::Column,
                             span: None,
                         }),
-                        alias: None,
+                        alias: None, alias_decl: None,
                     }
                 ],
                 distinct: false,

@@ -69,6 +69,27 @@ fn ddl_declarations(source: &str, out: &mut Vec<Declaration>) {
         AstNode::Statement(stmt) => vec![stmt],
     };
     for stmt in statements {
+        // A pure function and its parameters, declared like a table and its
+        // attributes.
+        if let Statement::Ddl(DdlStatement::CreateUdf(udf)) = &stmt {
+            out.push(Declaration {
+                kind: DeclarationKind::Column,
+                name: udf.name.text.clone(),
+                stem: udf.decl.stem.clone(),
+                gender: udf.decl.gender,
+                number: udf.decl.number,
+            });
+            for param in &udf.params {
+                out.push(Declaration {
+                    kind: DeclarationKind::Column,
+                    name: param.name.text.clone(),
+                    stem: param.decl.stem.clone(),
+                    gender: param.decl.gender,
+                    number: param.decl.number,
+                });
+            }
+            continue;
+        }
         let Statement::Ddl(DdlStatement::Create(create)) = stmt else { continue };
         out.push(Declaration {
             kind: DeclarationKind::Table,
@@ -98,6 +119,12 @@ fn cte_declarations(source: &str, out: &mut Vec<Declaration>) {
             continue;
         }
         if !matches!(tokens[i - 2].token_type, TokenType::Identifier) {
+            continue;
+        }
+        // A pure function (`… शुद्धम् कार्यम् इति आख्या …`) and its
+        // parameters (`… इति वास्तविकः इति आख्या …`) are checked from the
+        // parsed declaration.
+        if matches!(tokens[i - 2].text.as_str(), "कार्यम्" | "पूर्णाङ्कः" | "वाक्यम्" | "वास्तविकः" | "दिनाङ्कः" | "द्वैतम्") {
             continue;
         }
         if tokens[i + 2].text != "इति" {
@@ -170,12 +197,24 @@ pub fn keyword_used_as_name(source: &str) -> Option<String> {
 /// exception: `दम्पती` is one couple, a table of couples `दम्पतयः`. Name a
 /// collection by its rows (`उत्तमच्छात्राः`), not by a word for a container
 /// (`उत्तमपटलम्`), whose plural would mean several tables.
-pub fn collection_declaration_problem(stem: &str, gender: Linga, number: Vachana, morph: &mut MorphologyEngine) -> String {
-    let gender_word = match gender {
+fn linga_word(gender: Linga) -> &'static str {
+    match gender {
         Linga::Masculine => "पुंलिङ्गम्",
         Linga::Feminine => "स्त्रीलिङ्गम्",
         Linga::Neuter => "नपुंसकलिङ्गम्",
-    };
+    }
+}
+
+fn vachana_word(number: Vachana) -> &'static str {
+    match number {
+        Vachana::Eka => "एकवचनम्",
+        Vachana::Dvi => "द्विवचनम्",
+        Vachana::Bahu => "बहुवचनम्",
+    }
+}
+
+pub fn collection_declaration_problem(stem: &str, gender: Linga, number: Vachana, morph: &mut MorphologyEngine) -> String {
+    let gender_word = linga_word(gender);
     let instead = match morph
         .decline_with_gender(stem, gender, Vachana::Bahu)
         .ok()
@@ -256,10 +295,26 @@ pub fn check_declarations(source: &str) -> Vec<DeclarationFinding> {
         match morph.decline_with_gender(&d.stem, d.gender, d.number) {
             Ok(table) => match table.forms.get(&Vibhakti::Prathama) {
                 Some(nominative) if *nominative == d.name => {}
-                Some(nominative) => push(format!(
-                    "declared name `{}` is not the nominative of stem `{}` ({:?}, {:?}); the nominative is `{}`",
-                    d.name, d.stem, d.gender, d.number, nominative
-                )),
+                Some(nominative) => {
+                    let declared = format!("{} इति {} {}", d.stem, linga_word(d.gender), vachana_word(d.number));
+                    // The gender whose nominative is the name written, if any.
+                    let fits = [Linga::Masculine, Linga::Feminine, Linga::Neuter].into_iter().find(|&g| {
+                        g != d.gender
+                            && morph.decline_with_gender(&d.stem, g, d.number).ok()
+                                .and_then(|t| t.forms.get(&Vibhakti::Prathama).cloned())
+                                .is_some_and(|n| n == d.name)
+                    });
+                    push(match fits {
+                        Some(g) => format!(
+                            "the nominative of `{}` is `{}`; `{}` is {}: declare `{} इति {} {}`",
+                            declared, nominative, d.name, linga_word(g), d.stem, linga_word(g), vachana_word(d.number)
+                        ),
+                        None => format!(
+                            "the nominative of `{}` is `{}`: write `{}`, or declare the stem whose nominative is `{}`",
+                            declared, nominative, nominative, d.name
+                        ),
+                    })
+                }
                 None => push(format!("morphology produced no nominative for stem `{}`", d.stem)),
             },
             Err(e) => push(format!("morphology cannot decline stem `{}`: {}", d.stem, e)),

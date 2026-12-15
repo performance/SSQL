@@ -1,0 +1,29 @@
+# SSQL (संस्कृतम् SQL)
+
+> SSQL is a relational query language whose every statement is a Samskrutam
+> sentence, written in Devanāgarī. Cases, gender and number carry the
+> meaning: the table is in the ablative ("from the books"), the filter in the
+> instrumental ("by the rule that …"), and the verb agrees in number with
+> what is fetched. The compiler checks that grammar and writes SQL for SQLite
+> and PostgreSQL. Version 0.6.0.
+
+Start with the quick reference: every form of the language beside its SQL
+counterpart, with a complete example for each, all compiled and run on one
+sample database. The full text is in llms-full.txt.
+
+## Docs
+
+- [Quick reference, full text](https://performance.github.io/SSQL/llms-full.txt): the whole language as Markdown, then the constitution
+- [Quick reference, web page](https://performance.github.io/SSQL/reference.html): the same reference as one static page
+- [Constitution](https://github.com/performance/SSQL/blob/research_preview/docs/reference/constitution.md): the design principles of the language
+- [SSQL for SQL developers](https://github.com/performance/SSQL/tree/research_preview/docs/tutorials/ssql-for-sql-developers): a tutorial in chapters
+
+## Examples
+
+- [Example projects](https://github.com/performance/SSQL/tree/research_preview/examples): schemas (`schema.सं`) and queries (`SAMSQL/*.सं`) for each sample database
+- [University Bookstore schema](https://github.com/performance/SSQL/blob/research_preview/examples/university_bookstore/SAMSQL/schema.सं): the database every quick-reference example runs on
+
+## Optional
+
+- [Playground](https://performance.github.io/SSQL/): compile and run SSQL in the browser
+- [Source](https://github.com/performance/SSQL): the compiler, the language server and the editor extension

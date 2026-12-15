@@ -1682,8 +1682,17 @@ pub(crate) fn parse_math_expression<'a>(
         _ => Err(Rich::custom(span, "expected a column in the accusative, or a quoted text")),
     });
 
+    // A clock word is a value a function can be given, so that a pure
+    // function's time is read where it is called (0015).
     let pradaya_arg = choice((
+        super::common::parse_clock_word(),
         prathama_ident.clone(),
+        dvitiya_or_str_arg.clone(),
+    ));
+    // The first value of a positional call that is not also a nominative
+    // operand: a clock word, a word in the accusative, or a text.
+    let call_only_first_arg = choice((
+        super::common::parse_clock_word(),
         dvitiya_or_str_arg.clone(),
     ));
 
@@ -1747,7 +1756,7 @@ pub(crate) fn parse_math_expression<'a>(
             None => MathTail::PradayaPositional(vec![], ident2.text),
         });
 
-    let dvitiya_or_str_pradaya = dvitiya_or_str_arg
+    let dvitiya_or_str_pradaya = call_only_first_arg
         .then(
             any().filter(|t| matches!(t, Token::Cha))
                 .ignore_then(pradaya_arg.clone())
@@ -1813,6 +1822,7 @@ pub(crate) fn parse_math_expression<'a>(
         Plural(BinaryOperator),
     }
     let pradaya_item = choice((
+        super::common::parse_clock_word().map(|e| (e, false)),
         prathama_ident.clone().map(|e| (e, true)),
         dvitiya_or_str_arg.clone().map(|e| (e, false)),
     ));

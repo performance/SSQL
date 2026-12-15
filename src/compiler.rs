@@ -161,7 +161,7 @@ fn topo_sort_table_creates(statements: Vec<crate::ast::Statement>, schema: &Sche
 /// all leading `च`-separated expressions into `FunctionCall.args`. When the
 /// target UDF has a known parameter count `p` (`p >= 1`) and `args.len() > p`,
 /// the leading `args.len() - p` expressions are the preceding bare `SELECT`
-/// columns (`SelectItem { expr, alias: None }`) and the trailing `p`
+/// columns (`SelectItem { expr, alias: None, alias_decl: None }`) and the trailing `p`
 /// expressions are the UDF's positional arguments.
 fn normalize_udf_select_columns(ast: &mut crate::ast::AstNode, schema: &Schema) {
     use std::collections::HashMap;
@@ -221,7 +221,7 @@ fn normalize_udf_select_columns(ast: &mut crate::ast::AstNode, schema: &Schema) 
                             for leading in &args[..split_idx] {
                                 new_cols.push(crate::ast::SelectItem {
                                     expr: leading.clone(),
-                                    alias: None,
+                                    alias: None, alias_decl: None,
                                 });
                             }
                             new_cols.push(crate::ast::SelectItem {
@@ -232,6 +232,7 @@ fn normalize_udf_select_columns(ast: &mut crate::ast::AstNode, schema: &Schema) 
                                     pronoun_token: pronoun_token.clone(),
                                 },
                                 alias: col.alias,
+                                alias_decl: col.alias_decl,
                             });
                             continue;
                         }
@@ -449,7 +450,7 @@ impl Compiler {
 
     /// A view's columns are those of its query, registered as a CTE's are, so
     /// a later statement can read from it (`अधिकविक्रीतपुस्तकेभ्यः
-    /// विक्रीतप्रतयः आह्रियताम्`); before, only a column that happened to share
+    /// विक्रीतप्रतिसङ्ख्या आह्रियताम्`); before, only a column that happened to share
     /// a name with its base table's resolved. The view keeps its physical name.
     fn register_views(&mut self, ddl_stmts: &[crate::ast::DdlStatement]) -> Result<()> {
         for ddl in ddl_stmts {

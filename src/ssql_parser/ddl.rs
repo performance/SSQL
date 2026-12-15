@@ -202,24 +202,45 @@ pub(crate) fn parse_create_statement<'a>(
         })
     };
 
+    // A parameter and the function itself name one value each, so each is
+    // declared singular, with its stem and gender (constitution §२.4).
+    let single_value_decl = |what: &'static str| {
+        parse_stem_gender_vachana(ident_parser.clone()).try_map(move |(stem, gender, number), span| {
+            if number != crate::types::Vachana::Eka {
+                return Err(Rich::custom(span, format!(
+                    "{} names one value, so it is singular: declare it `एकवचनम्`", what
+                )));
+            }
+            Ok(crate::ast::NameDecl { stem: stem.text, gender, number })
+        })
+    };
+
+    // `<name> इति <type> इति आख्या <stem> इति <gender> <number>`, as a table's
+    // attribute is declared.
     let udf_param = ident_parser.clone()
         .then_ignore(just(Token::Iti))
         .then(parse_type())
-        .map(|(name, data_type)| crate::ast::UdfParam { name, data_type });
+        .then_ignore(just(Token::Iti))
+        .then_ignore(just(Token::Aakhya))
+        .then(single_value_decl("a parameter"))
+        .map(|((name, data_type), decl)| crate::ast::UdfParam { name, data_type, decl });
 
     let udf_create = ident_parser.clone()
         .then_ignore(just(Token::Iti))
         .then_ignore(word_token(&["शुद्धम्"]))
         .then_ignore(just(Token::Karyam))
+        // `["sql"] इति आख्या <stem> इति <gender> <number>`, as a table is
+        // declared.
         .then(
             any().try_map(|tok, span: SimpleSpan| match tok {
                 Token::StringLit(s) => Ok(s),
                 _ => Err(Rich::custom(span, "expected a quoted name for the function's `आख्या`")),
             })
-            .then_ignore(just(Token::Iti))
-            .then_ignore(just(Token::Aakhya))
             .or_not()
         )
+        .then_ignore(just(Token::Iti))
+        .then_ignore(just(Token::Aakhya))
+        .then(single_value_decl("a function"))
         .then_ignore(just(Token::CreateVerb))
         .then_ignore(just(Token::Yatra))
         .then(parse_type())
@@ -237,9 +258,10 @@ pub(crate) fn parse_create_statement<'a>(
         .then_ignore(just(Token::Karyam))
         .then_ignore(ident_parser.clone().or_not())
         .then_ignore(just(Token::Purnadanda).or_not())
-        .map(|(((((name, sql_name), return_type), params), param_verb), body)| {
+        .map(|((((((name, sql_name), decl), return_type), params), param_verb), body)| {
             DdlStatement::CreateUdf(crate::ast::CreateUdfStatement {
                 name,
+                decl,
                 sql_name,
                 return_type,
                 params,

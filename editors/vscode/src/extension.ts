@@ -52,7 +52,7 @@ const SSQL_KEYWORD_DOCS: KeywordEntry[] = [
     { token: 'प्रतिदीयते', category: 'Verb (क्रियापदम्)', sql: 'RETURNS <type>', grammar: 'कर्तरि लट् एकवचनम्', doc: 'Declares the return data type of a pure UDF (`शुद्धम् कार्यम्`).' },
     { token: 'प्रतिदीयताम्', category: 'Verb (क्रियापदम्)', sql: 'RETURN <expr>', grammar: 'कर्तरि लोट् एकवचनम्', doc: 'Returns the computed expression (`इति उत्तरम् प्रतिदीयताम्`) from a UDF.' },
     { token: 'प्रदाय', category: 'Absolutive (ल्यबन्तम्)', sql: 'Pass UDF arguments', grammar: 'प्र + दा + ल्यप्', doc: 'Supplies positional or named arguments to a pure UDF (`मूल्यम् च ५ च प्रदाय करसहितमूल्यम्`).' },
-    { token: 'इति', category: 'Particle (निपातः)', sql: 'Clause closer / AS', grammar: 'अव्ययम्', doc: 'Closes a clause (`… इति नियमेन`), names an alias (`<expr> <alias> इति आख्या`), or marks a type.' },
+    { token: 'इति', category: 'Particle (निपातः)', sql: 'Clause closer / AS', grammar: 'अव्ययम्', doc: 'Closes a clause (`… इति नियमेन`), names an alias (`<expr> <alias> इति आख्या <stem> इति <gender> एकवचनम्`), or marks a type.' },
     { token: 'यत्र', category: 'Particle (निपातः)', sql: 'WHERE / AS / OVER (', grammar: 'अव्ययम्', doc: 'Opens a table column block, UDF body, or window specification.' },
     { token: 'यत्', category: 'Particle (निपातः)', sql: 'Group / Subquery `(`', grammar: 'अव्ययम्', doc: 'Opens a group or subquery closed by `इति` (`यत् A वा B वा इति च C च`).' },
     { token: 'च', category: 'Conjunction (निपातः)', sql: 'AND / list item', grammar: 'अव्ययम्', doc: 'Follows every item of a list, the last one too (`शीर्षकम् च मूल्यम् च`).' },

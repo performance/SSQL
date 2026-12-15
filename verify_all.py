@@ -949,11 +949,12 @@ def verify_doc_blocks():
     Python package docs) must compile in strict mode against its project's
     schema, so a document cannot keep showing a form the language dropped.
     The papers under review are excluded, and so is CHANGELOG.md, which
-    records the forms each release dropped."""
+    records the forms each release dropped. The quick reference has its own,
+    stricter check (verify_quick_reference)."""
     import tempfile
 
     listed = subprocess.run(["git", "ls-files", "*.md"], cwd=BASE_DIR, capture_output=True, text=True).stdout.split()
-    skip = ("docs/tutorials/", "docs/papers/", "process/", "tests/")
+    skip = ("docs/tutorials/", "docs/papers/", "process/", "tests/", "docs/reference/quick-reference.md")
     checked = 0
     failed = 0
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -1149,6 +1150,16 @@ def verify_certification_quizzes():
     print(f"🎓 Certification Quizzes Auto-Graded: {passed}/{len(quizzes)} Passed ({failed} Failed)\n", flush=True)
     return failed == 0
 
+def verify_quick_reference():
+    """docs/reference/quick-reference.md: every example compiles for both
+    databases and runs on the seeded bookstore, the SQL shown is the
+    compiler's own, and every form its tables show is in an example."""
+    res = subprocess.run([sys.executable, os.path.join(BASE_DIR, "scripts", "check_quick_reference.py")],
+                         cwd=BASE_DIR, capture_output=True, text=True, timeout=900)
+    print((res.stdout + res.stderr).rstrip(), flush=True)
+    return res.returncode == 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="Native SSQL Granular Verification Suite")
     parser.add_argument("--dialect", choices=["sqlite", "postgres", "all"], default="all", help="Target database dialect")
@@ -1162,7 +1173,7 @@ def main():
     if args.tutorials_only:
         tut_ok = verify_tutorial_snippets()
         quiz_ok = verify_certification_quizzes()
-        docs_ok = verify_doc_blocks()
+        docs_ok = verify_doc_blocks() and verify_quick_reference()
         imp_ok = verify_importer_roundtrip()
         sys.exit(0 if (tut_ok and quiz_ok and docs_ok and imp_ok) else 1)
 
@@ -1170,7 +1181,7 @@ def main():
     success = run_incremental_verification(dialects, compile_only=args.compile_only)
     tut_ok = verify_tutorial_snippets()
     quiz_ok = verify_certification_quizzes()
-    docs_ok = verify_doc_blocks()
+    docs_ok = verify_doc_blocks() and verify_quick_reference()
     imp_ok = verify_importer_roundtrip()
     if not (success and tut_ok and quiz_ok and docs_ok and imp_ok):
         sys.exit(1)

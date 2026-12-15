@@ -7,9 +7,9 @@ Generates:
 2. `website/data/content.json`: The inline SSQL Constitution (`docs/reference/constitution.md`),
    all 10 tutorial chapters across Track A and Track B with interactive end-of-chapter
    exercises, and the downloadable release artifact manifest.
-3. `website/downloads/*`: Up-to-date downloadable binaries and packages (`ssql-vscode-0.5.3.vsix`,
-   `ssql-0.5.3-*.whl`, `ssql-wasm-0.5.3.tar.gz`, `ssql_compiler-0.5.3-macos-arm64.tar.gz`,
-   and `ssql-lsp-0.5.3-macos-arm64.tar.gz`), rebuilt automatically whenever sources change.
+3. `website/downloads/*`: Up-to-date downloadable binaries and packages (`ssql-vscode-0.6.0.vsix`,
+   `ssql-0.6.0-*.whl`, `ssql-wasm-0.6.0.tar.gz`, `ssql_compiler-0.6.0-macos-arm64.tar.gz`,
+   and `ssql-lsp-0.6.0-macos-arm64.tar.gz`), rebuilt automatically whenever sources change.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ CONSTITUTION_PATH = REPO_ROOT / "docs" / "reference" / "constitution.md"
 DATA_DIR = WEBSITE_DIR / "data"
 DOWNLOADS_DIR = WEBSITE_DIR / "downloads"
 
-VERSION = "0.5.3"
+VERSION = "0.6.0"
 
 
 def _latest_mtime(paths: list[Path]) -> float:
@@ -558,8 +558,9 @@ def parse_constitution() -> dict[str, Any]:
     """Parse `docs/reference/constitution.md` into structured articles and full markdown."""
     raw = CONSTITUTION_PATH.read_text(encoding="utf-8").strip()
     lines = raw.splitlines()
-    title = "The Samskrtam Programming Language: The v1.0 Design Principles (Constitution)"
+    title = "SSQL (संस्कृतम् SQL): The Constitution"
     articles: list[dict[str, Any]] = []
+    intro_lines: list[str] = []
     closing_lines: list[str] = []
 
     current_article: dict[str, Any] | None = None
@@ -572,14 +573,15 @@ def parse_constitution() -> dict[str, Any]:
             continue
         if stripped.startswith("#### **"):
             header = stripped.lstrip("#").strip().strip("*").strip()
-            m = re.match(r"^([०-९]+)\.\s*`([^`]+)`\s*\(([^)]+)\)(?::\s*(.*))?$", header)
+            # The preamble has no number: "`प्रस्तावना` (Why SSQL exists)".
+            m = re.match(r"^(?:([०-९]+)\.\s*)?`([^`]+)`\s*\(([^)]+)\)(?::\s*(.*))?$", header)
             if current_article is not None:
                 current_article["body"] = "\n".join(current_article["body"]).strip()
                 articles.append(current_article)
             if m:
                 num, sanskrit, english, subtitle = m.groups()
                 current_article = {
-                    "number": num,
+                    "number": num or "",
                     "sanskrit": sanskrit,
                     "english": english.strip(),
                     "subtitle": (subtitle or "").strip(),
@@ -604,6 +606,8 @@ def parse_constitution() -> dict[str, Any]:
             closing_lines.append(stripped)
         elif current_article is not None:
             current_article["body"].append(line)
+        else:
+            intro_lines.append(stripped)
 
     if current_article is not None:
         current_article["body"] = "\n".join(current_article["body"]).strip()
@@ -611,6 +615,7 @@ def parse_constitution() -> dict[str, Any]:
 
     return {
         "title": title,
+        "intro": " ".join(l for l in intro_lines if l).strip(),
         "markdown": raw,
         "articles": articles,
         "closing": "\n".join(closing_lines).strip(),
@@ -630,11 +635,11 @@ TUTORIAL_EXERCISES: dict[str, dict[str, Any]] = {
     },
     "track-a-02": {
         "title": "Exercise 2: Multi-Column SELECT & Aliasing (प्रथमा + इति)",
-        "prompt": "From `पुस्तकानि` (`पुस्तकेभ्यः`), select 2 columns connected with `च`: `शीर्षकम्` and `मूल्यम्` aliased as `पुस्तकमूल्यम्` (`मूल्यम् पुस्तकमूल्यम् इति आख्या`). Because 2 columns are selected, finish with the dual verb `आह्रियेताम् ।`.",
+        "prompt": "From `पुस्तकानि` (`पुस्तकेभ्यः`), select 2 columns connected with `च`: `शीर्षकम्` and `मूल्यम्` aliased as `पुस्तकमूल्यम्` (`मूल्यम् पुस्तकमूल्यम् इति आख्या पुस्तकमूल्य इति नपुंसकलिङ्गम् एकवचनम्`). Because 2 columns are selected, finish with the dual verb `आह्रियेताम् ।`.",
         "project_id": "university_bookstore/SAMSQL",
         "starter_ssql": "पुस्तकेभ्यः\n    शीर्षकम् च\n    ",
-        "hint": "Add `मूल्यम् पुस्तकमूल्यम् इति आख्या च आह्रियेताम् ।` to complete the 2-column aliased projection.",
-        "solution_ssql": "पुस्तकेभ्यः शीर्षकम् च मूल्यम् पुस्तकमूल्यम् इति आख्या च आह्रियेताम् ।",
+        "hint": "Add `मूल्यम् पुस्तकमूल्यम् इति आख्या पुस्तकमूल्य इति नपुंसकलिङ्गम् एकवचनम् च आह्रियेताम् ।` to complete the 2-column aliased projection.",
+        "solution_ssql": "पुस्तकेभ्यः शीर्षकम् च मूल्यम् पुस्तकमूल्यम् इति आख्या पुस्तकमूल्य इति नपुंसकलिङ्गम् एकवचनम् च आह्रियेताम् ।",
         "expected_columns": ["title", "पुस्तकमूल्यम्"],
         "expected_min_rows": 5,
     },
@@ -663,8 +668,8 @@ TUTORIAL_EXERCISES: dict[str, dict[str, Any]] = {
         "prompt": "From `पुस्तकानि` (`पुस्तकेभ्यः`), grouped by `भाषा` (`भाषा इति समूहेन`), fetch 2 columns: `भाषा` and the count (`गणना`) of `सङ्ख्या` (`सङ्ख्यायाः गणना`) aliased as `पुस्तकगणना`.",
         "project_id": "university_bookstore/SAMSQL",
         "starter_ssql": "पुस्तकेभ्यः\n    भाषा इति समूहेन\n    ",
-        "hint": "Project `भाषा च सङ्ख्यायाः गणना पुस्तकगणना इति आख्या च आह्रियेताम् ।`.",
-        "solution_ssql": "पुस्तकेभ्यः भाषा इति समूहेन भाषा च सङ्ख्यायाः गणना पुस्तकगणना इति आख्या च आह्रियेताम् ।",
+        "hint": "Project `भाषा च सङ्ख्यायाः गणना पुस्तकगणना इति आख्या पुस्तकगणना इति स्त्रीलिङ्गम् एकवचनम् च आह्रियेताम् ।`.",
+        "solution_ssql": "पुस्तकेभ्यः भाषा इति समूहेन भाषा च सङ्ख्यायाः गणना पुस्तकगणना इति आख्या पुस्तकगणना इति स्त्रीलिङ्गम् एकवचनम् च आह्रियेताम् ।",
         "expected_columns": ["language", "पुस्तकगणना"],
         "expected_min_rows": 1,
     },
@@ -673,18 +678,18 @@ TUTORIAL_EXERCISES: dict[str, dict[str, Any]] = {
         "prompt": "From `पुस्तकानि` (`पुस्तकेभ्यः`), fetch 4 columns: `शीर्षकम्`, `भाषा`, `मूल्यम्`, and `RANK() OVER (PARTITION BY language ORDER BY price DESC)` (`श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण`) aliased as `मूल्यश्रेणी`.",
         "project_id": "university_bookstore/SAMSQL",
         "starter_ssql": "पुस्तकेभ्यः\n    शीर्षकम् च\n    भाषा च\n    मूल्यम् च\n    ",
-        "hint": "Add `श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या च आह्रियन्ताम् ।` (plural verb for 4 columns).",
-        "solution_ssql": "पुस्तकेभ्यः शीर्षकम् च भाषा च मूल्यम् च श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या च आह्रियन्ताम् ।",
+        "hint": "Add `श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या मूल्यश्रेणी इति स्त्रीलिङ्गम् एकवचनम् च आह्रियन्ताम् ।` (plural verb for 4 columns).",
+        "solution_ssql": "पुस्तकेभ्यः शीर्षकम् च भाषा च मूल्यम् च श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या मूल्यश्रेणी इति स्त्रीलिङ्गम् एकवचनम् च आह्रियन्ताम् ।",
         "expected_columns": ["title", "language", "price", "मूल्यश्रेणी"],
         "expected_min_rows": 5,
     },
     "track-a-07": {
         "title": "Exercise 7: Pure User-Defined Function (शुद्धम् कार्यम् + प्रदाय)",
-        "prompt": "Complete the query below the `करसहितमूल्यम्` Pure UDF definition to fetch 2 columns from `पुस्तकेभ्यः`: `शीर्षकम्` and `मूल्यम् च ५ च प्रदाय करसहितमूल्यम्` aliased as `सकलमूल्यम्` (`… सकलमूल्यम् इति आख्या`).",
+        "prompt": "Complete the query below the `करसहितमूल्यम्` Pure UDF definition to fetch 2 columns from `पुस्तकेभ्यः`: `शीर्षकम्` and `मूल्यम् च ५ च प्रदाय करसहितमूल्यम्` aliased as `सकलमूल्यम्` (`… सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम्`).",
         "project_id": "university_bookstore/SAMSQL",
-        "starter_ssql": "करसहितमूल्यम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च\n    मूल्यम् इति वास्तविकः च करः इति वास्तविकः च दीयेते\n    मूल्यम् च करः च इत्यनयोः योगः इति उत्तरम् प्रतिदीयताम्\nइति कार्यम् ।\n\nपुस्तकेभ्यः\n    शीर्षकम् च\n    ",
-        "hint": "Add `मूल्यम् च ५ च प्रदाय करसहितमूल्यम् सकलमूल्यम् इति आख्या च आह्रियेताम् ।`.",
-        "solution_ssql": "करसहितमूल्यम् इति शुद्धम् कार्यम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च\n    मूल्यम् इति वास्तविकः च करः इति वास्तविकः च दीयेते\n    मूल्यम् च करः च इत्यनयोः योगः इति उत्तरम् प्रतिदीयताम्\nइति कार्यम् ।\n\nपुस्तकेभ्यः शीर्षकम् च मूल्यम् च ५ च प्रदाय करसहितमूल्यम् सकलमूल्यम् इति आख्या च आह्रियेताम् ।",
+        "starter_ssql": "करसहितमूल्यम् इति शुद्धम् कार्यम् इति आख्या करसहितमूल्य इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च\n    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च करः इति वास्तविकः इति आख्या कर इति पुंलिङ्गम् एकवचनम् च दीयेते\n    मूल्यम् च करः च इत्यनयोः योगः इति उत्तरम् प्रतिदीयताम्\nइति कार्यम् ।\n\nपुस्तकेभ्यः\n    शीर्षकम् च\n    ",
+        "hint": "Add `मूल्यम् च ५ च प्रदाय करसहितमूल्यम् सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम् च आह्रियेताम् ।`.",
+        "solution_ssql": "करसहितमूल्यम् इति शुद्धम् कार्यम् इति आख्या करसहितमूल्य इति नपुंसकलिङ्गम् एकवचनम् रच्यताम् यत्र वास्तविकः प्रतिदीयते च\n    मूल्यम् इति वास्तविकः इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च करः इति वास्तविकः इति आख्या कर इति पुंलिङ्गम् एकवचनम् च दीयेते\n    मूल्यम् च करः च इत्यनयोः योगः इति उत्तरम् प्रतिदीयताम्\nइति कार्यम् ।\n\nपुस्तकेभ्यः शीर्षकम् च मूल्यम् च ५ च प्रदाय करसहितमूल्यम् सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम् च आह्रियेताम् ।",
         "expected_columns": ["title", "सकलमूल्यम्"],
         "expected_min_rows": 5,
     },
@@ -897,7 +902,7 @@ def build_downloads_on_change() -> list[dict[str, Any]]:
             ],
         )
 
-    # 5. Python Wheel (`ssql-0.5.3-*.whl`)
+    # 5. Python Wheel (`ssql-0.6.0-*.whl`)
     py_mtime = max(
         src_mtime,
         _latest_mtime([REPO_ROOT / "ssql-py" / "src", REPO_ROOT / "ssql-py" / "pyproject.toml"]),
@@ -1041,7 +1046,12 @@ def ensure_up_to_date(force: bool = False) -> dict[str, Any]:
             encoding="utf-8",
         )
 
+    # The quick reference as a static page, and the files for AI agents.
+    from reference_page import build as build_reference_pages
+    reference_pages = build_reference_pages(REPO_ROOT, WEBSITE_DIR, VERSION)
+
     return {
+        "reference_pages": [str(p) for p in reference_pages],
         "corpus": str(corpus_path),
         "content": str(content_path),
         "downloads_count": len(artifacts),

@@ -30,6 +30,8 @@ const ROOTS: &[&str] = &[
     "website/index.html",
     "website/app.js",
     "website/build_site.py",
+    "website/reference_page.py",
+    "website/reference.html",
     "website/ssql-wasm/src",
 ];
 const EXTENSIONS: &[&str] = &["सं", "md", "rs", "py", "js", "ts", "html", "json"];

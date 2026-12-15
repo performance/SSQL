@@ -92,10 +92,14 @@ def test_inline_constitution_and_no_zero_loan_words(playground_server):
         content = json.loads(resp.read().decode("utf-8"))
 
     constitution = content["constitution"]
-    assert len(constitution["articles"]) == 10
-    assert constitution["articles"][0]["sanskrit"] == "मूलदृष्टिः"
-    assert constitution["articles"][3]["sanskrit"] == "वाचिकता तथा शुद्धता"
-    assert constitution["articles"][9]["sanskrit"] == "परिवर्तनस्य विधानम्"
+    # The preamble, then seven numbered articles.
+    assert len(constitution["articles"]) == 8
+    assert constitution["articles"][0]["sanskrit"] == "प्रस्तावना"
+    assert constitution["articles"][0]["number"] == ""
+    assert constitution["articles"][1]["sanskrit"] == "मूलदृष्टिः"
+    assert constitution["articles"][2]["sanskrit"] == "अनुल्लङ्घनीयाः नियमाः"
+    assert constitution["articles"][7]["sanskrit"] == "परिवर्तनस्य विधानम्"
+    assert constitution["intro"].startswith("This constitution guides")
 
     index_html = (REPO_ROOT / "website" / "index.html").read_text(encoding="utf-8")
     for required_id in (
@@ -229,11 +233,11 @@ def test_compile_with_ssql_py_and_execute_on_server(playground_server):
         ),
         (
             "having_order",
-            "आपणेभ्यः विक्रयणैः सह आपणस्य सङ्ख्या विक्रयणस्य आपणसङ्ख्या इत्यनया समा अस्ति इति मेलनेन आपणस्य नाम इति समूहेन विक्रयणस्य सकलमूल्यस्य योगः ३० इत्यस्मात् अधिकः अस्ति इति समूहनियमेन विक्रयणस्य सकलमूल्यस्य योगः अवरोहः इति क्रमेण आपणस्य नाम च विक्रयणस्य सकलमूल्यस्य योगः आपणराजस्वम् इति आख्या च आह्रियेताम् ।",
+            "आपणेभ्यः विक्रयणैः सह आपणस्य सङ्ख्या विक्रयणस्य आपणसङ्ख्या इत्यनया समा अस्ति इति मेलनेन आपणस्य नाम इति समूहेन विक्रयणस्य सकलमूल्यस्य योगः ३० इत्यस्मात् अधिकः अस्ति इति समूहनियमेन विक्रयणस्य सकलमूल्यस्य योगः अवरोहः इति क्रमेण आपणस्य नाम च विक्रयणस्य सकलमूल्यस्य योगः आपणराजस्वम् इति आख्या आपणराजस्व इति नपुंसकलिङ्गम् एकवचनम् च आह्रियेताम् ।",
         ),
         (
             "window_rank",
-            "पुस्तकेभ्यः शीर्षकम् च भाषा च मूल्यम् च श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या च आह्रियन्ताम् ।",
+            "पुस्तकेभ्यः शीर्षकम् च भाषा च मूल्यम् च श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या मूल्यश्रेणी इति स्त्रीलिङ्गम् एकवचनम् च आह्रियन्ताम् ।",
         ),
     ]
 
@@ -468,8 +472,9 @@ def test_independent_review_fixes():
     # 2. Constitution is SSQL-specific, hyphenated, and has no double parens
     const_text = json.dumps(content_data["constitution"], ensure_ascii=False)
     assert "((" not in const_text and "))" not in const_text
-    assert "real-world" in const_text.lower()
-    assert "/* ... */" in const_text
+    assert "every valid SSQL program is valid Samskrutam" in const_text
+    assert "comments (`//`)" in const_text
+    assert "v1.0" not in const_text
 
     # 3. All 10 tutorials have distinct chapter-matched exercises and Ch 2 starter is not pre-filled
     ex_titles = {c["exercise"]["title"] for c in content_data["tutorials"]}
@@ -565,3 +570,30 @@ def test_second_review_fixes(playground_server):
 
 
 
+
+
+def test_quick_reference_pages_are_current_and_static():
+    """reference.html, llms.txt and llms-full.txt are what the build writes
+    from docs/reference/quick-reference.md, and the page reads without a
+    script: every section and every example is in the HTML itself."""
+    website = REPO_ROOT / "website"
+    sys.path.insert(0, str(website))
+    import build_site
+    import reference_page
+
+    markdown = (REPO_ROOT / "docs" / "reference" / "quick-reference.md").read_text(encoding="utf-8")
+    constitution = (REPO_ROOT / "docs" / "reference" / "constitution.md").read_text(encoding="utf-8")
+    page = reference_page.reference_html(markdown, build_site.VERSION)
+    assert (website / "reference.html").read_text(encoding="utf-8") == page, "run website/build_site.py"
+    assert (website / "llms.txt").read_text(encoding="utf-8") == reference_page.llms_txt(build_site.VERSION)
+    assert (website / "llms-full.txt").read_text(encoding="utf-8") == reference_page.llms_full_txt(
+        markdown, constitution, build_site.VERSION)
+
+    assert "<script" not in page
+    for heading in re.findall(r"^## (.+)$", markdown, flags=re.M):
+        assert f'id="{reference_page.slug(heading)}"' in page, heading
+    assert page.count('<figure class="example">') == markdown.count("```ssql")
+
+    index = (website / "index.html").read_text(encoding="utf-8")
+    for link in ('href="reference.html"', 'href="llms.txt"', 'href="llms-full.txt"'):
+        assert link in index, link

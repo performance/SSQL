@@ -32,15 +32,6 @@
                 {
                     "name": "comment.line.double-slash.ssql",
                     "match": "//.*$"
-                },
-                {
-                    "name": "comment.line.double-dash.ssql",
-                    "match": "--.*$"
-                },
-                {
-                    "name": "comment.block.ssql",
-                    "begin": "/\\*",
-                    "end": "\\*/"
                 }
             ]
         },

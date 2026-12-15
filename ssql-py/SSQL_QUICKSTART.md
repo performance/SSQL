@@ -99,7 +99,7 @@ A window function names its partition (`… आधारेण विभाज�
 
 ```ssql
 पुस्तकेभ्यः शीर्षकम् च भाषा च मूल्यम् च
-    श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या च
+    श्रेणी यत्र भाषायाः आधारेण विभाजनम् मूल्यस्य अनुसारम् अवरोहक्रमेण मूल्यश्रेणी इति आख्या मूल्यश्रेणी इति स्त्रीलिङ्गम् एकवचनम् च
     आह्रियन्ताम् ।
 ```
 
@@ -156,4 +156,4 @@ type, the type of the column it is compared with or given to.
 - `।` ends every statement.
 - There are no parentheses: grouping that changes the meaning is written
   `यत् … इति`.
-- `--` starts a line comment.
+- `//` starts a comment, which runs to the end of the line.
