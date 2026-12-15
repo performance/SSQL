@@ -1,7 +1,7 @@
 # SSQL (संस्कृतम् SQL)
 
 > SSQL is a relational query language whose every statement is a Samskrutam
-> sentence, written in Devanāgarī. Cases, gender and number carry the
+> (Sanskrit) sentence, written in Devanāgarī. Cases, gender and number carry the
 > meaning: the table is in the ablative ("from the books"), the filter in the
 > instrumental ("by the rule that …"), and the verb agrees in number with
 > what is fetched. The compiler checks that grammar and writes SQL for SQLite

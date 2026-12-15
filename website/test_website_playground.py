@@ -594,6 +594,11 @@ def test_quick_reference_pages_are_current_and_static():
         assert f'id="{reference_page.slug(heading)}"' in page, heading
     assert page.count('<figure class="example">') == markdown.count("```ssql")
 
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert (website / "sitemap.xml").read_text(encoding="utf-8") == reference_page.sitemap_xml(
+        reference_page.release_date(changelog))
+    assert (website / "robots.txt").read_text(encoding="utf-8") == reference_page.robots_txt()
+
     index = (website / "index.html").read_text(encoding="utf-8")
-    for link in ('href="reference.html"', 'href="llms.txt"', 'href="llms-full.txt"'):
+    for link in ('href="reference.html"', 'href="llms.txt"', 'href="llms-full.txt"', 'href="sitemap.xml"'):
         assert link in index, link

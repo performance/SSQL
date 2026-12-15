@@ -20,11 +20,48 @@
       document.documentElement.style.setProperty("--ui-scale", `${savedScale}%`);
     } catch (e) {}
   </script>
-  <title>संस्कृतम् SQL (SSQL) • Pāṇinian Kāraka Relational Query Language</title>
-  <meta name="description" content="SSQL (संस्कृतम् SQL) is a Pāṇinian Kāraka-driven relational query language written in 100% pure Devanāgarī that compiles directly to SQLite and PostgreSQL with static gender, number, and case concordance.">
-  <meta property="og:title" content="संस्कृतम् SQL (SSQL) • Pāṇinian Kāraka Relational Query Language">
-  <meta property="og:description" content="Express relational database queries in a subset of valid Samskrutam with static Liṅga, Vacana, and Vibhakti type checking. Run 176 queries across 37 projects live in your browser via WebAssembly.">
+  <title>संस्कृतम् SQL (SSQL) • SQL in Samskrutam (Sanskrit)</title>
+  <meta name="description" content="SSQL (संस्कृतम् SQL) is a SQL query language written in Samskrutam (Sanskrit): every query is a Sanskrit sentence in Devanāgarī, checked by Pāṇinian grammar for case, gender and number, and compiled to SQLite and PostgreSQL.">
+  <link rel="canonical" href="https://performance.github.io/SSQL/">
+  <link rel="sitemap" type="application/xml" href="sitemap.xml">
+  <meta property="og:title" content="संस्कृतम् SQL (SSQL) • SQL in Samskrutam (Sanskrit)">
+  <meta property="og:description" content="Write database queries as Samskrutam (Sanskrit) sentences. The compiler checks Liṅga, Vacana and Vibhakti, and writes SQL for SQLite and PostgreSQL. Run 176 queries across 37 projects live in your browser.">
   <meta property="og:type" content="website">
+  <meta property="og:url" content="https://performance.github.io/SSQL/">
+  <meta property="og:site_name" content="संस्कृतम् SQL (SSQL)">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://performance.github.io/SSQL/#site",
+        "url": "https://performance.github.io/SSQL/",
+        "name": "संस्कृतम् SQL (SSQL)",
+        "alternateName": ["SSQL", "Samskrutam SQL", "Sanskrit SQL"],
+        "inLanguage": ["en", "sa"]
+      },
+      {
+        "@type": "ComputerLanguage",
+        "@id": "https://performance.github.io/SSQL/#language",
+        "name": "SSQL",
+        "alternateName": ["संस्कृतम् SQL", "Samskrutam SQL", "Sanskrit SQL"],
+        "description": "A relational query language whose every statement is a Samskrutam (Sanskrit) sentence, written in Devanāgarī and checked by Pāṇinian grammar; it compiles to SQL for SQLite and PostgreSQL.",
+        "url": "https://performance.github.io/SSQL/",
+        "sameAs": ["https://github.com/performance/SSQL"]
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "SSQL compiler",
+        "codeRepository": "https://github.com/performance/SSQL",
+        "programmingLanguage": "Rust",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "about": {"@id": "https://performance.github.io/SSQL/#language"}
+      }
+    ]
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238c2d19'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Noto Sans Devanagari, sans-serif' font-weight='700' font-size='34' fill='%23fff8ee'%3E%E0%A4%B8%E0%A4%82%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>

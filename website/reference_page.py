@@ -9,6 +9,9 @@ From `docs/reference/quick-reference.md`, written into `website/`:
   SSQL is, and where the full text is.
 - `llms-full.txt`: the quick reference and the constitution as Markdown, in
   one file.
+- `sitemap.xml` and `robots.txt`: the pages a search engine should index.
+  Each page's `lastmod` is the date of the latest release in CHANGELOG.md,
+  so the files change only when a release does.
 
 The quick reference uses a small part of Markdown (headings, paragraphs,
 tables, lists, fenced code, inline code, emphasis and links); `render` covers
@@ -202,8 +205,9 @@ header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-s
 def reference_html(markdown: str, version: str) -> str:
     body, contents = render(markdown, "docs/reference")
     toc = "\n".join(f'<li><a href="#{ident}">{html.escape(text)}</a></li>' for ident, text in contents)
-    description = ("The whole of SSQL (संस्कृतम् SQL) on one page: every form of the language, "
-                   "its SQL counterpart, and a checked example that compiles to SQLite and PostgreSQL.")
+    description = ("The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam "
+                   "(Sanskrit), on one page: every form beside its SQL, with a checked example "
+                   "that compiles to SQLite and PostgreSQL.")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -245,7 +249,7 @@ def llms_txt(version: str) -> str:
     return f"""# SSQL (संस्कृतम् SQL)
 
 > SSQL is a relational query language whose every statement is a Samskrutam
-> sentence, written in Devanāgarī. Cases, gender and number carry the
+> (Sanskrit) sentence, written in Devanāgarī. Cases, gender and number carry the
 > meaning: the table is in the ablative ("from the books"), the filter in the
 > instrumental ("by the rule that …"), and the verb agrees in number with
 > what is fetched. The compiler checks that grammar and writes SQL for SQLite
@@ -284,6 +288,35 @@ def llms_full_txt(reference_md: str, constitution_md: str, version: str) -> str:
     )
 
 
+# The pages a search engine should index, from the site's root.
+SITEMAP_PAGES = ["", "reference.html", "llms.txt", "llms-full.txt"]
+
+
+def release_date(changelog: str) -> str:
+    """The date of the latest release: the first `## X.Y.Z (YYYY-MM-DD)`."""
+    found = re.search(r"^## [0-9][0-9.]* \((\d{4}-\d{2}-\d{2})\)", changelog, flags=re.M)
+    if not found:
+        raise ValueError("CHANGELOG.md has no dated release heading")
+    return found.group(1)
+
+
+def sitemap_xml(lastmod: str) -> str:
+    urls = "".join(
+        f"  <url>\n    <loc>{SITE}{page}</loc>\n    <lastmod>{lastmod}</lastmod>\n  </url>\n"
+        for page in SITEMAP_PAGES
+    )
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{urls}</urlset>\n")
+
+
+def robots_txt() -> str:
+    # Crawlers read robots.txt at a host's root; this one, under /SSQL/,
+    # names the sitemap for any tool that looks here. The sitemap itself
+    # is submitted in Search Console.
+    return f"User-agent: *\nAllow: /\n\nSitemap: {SITE}sitemap.xml\n"
+
+
 def build(repo_root: Path, website_dir: Path, version: str) -> list[Path]:
     reference_md = (repo_root / "docs" / "reference" / "quick-reference.md").read_text(encoding="utf-8")
     constitution_md = (repo_root / "docs" / "reference" / "constitution.md").read_text(encoding="utf-8")
@@ -292,6 +325,8 @@ def build(repo_root: Path, website_dir: Path, version: str) -> list[Path]:
         ("reference.html", reference_html(reference_md, version)),
         ("llms.txt", llms_txt(version)),
         ("llms-full.txt", llms_full_txt(reference_md, constitution_md, version)),
+        ("sitemap.xml", sitemap_xml(release_date((repo_root / "CHANGELOG.md").read_text(encoding="utf-8")))),
+        ("robots.txt", robots_txt()),
     ):
         path = website_dir / name
         if not path.exists() or path.read_text(encoding="utf-8") != text:
