@@ -366,6 +366,27 @@ def test_hero_simplicity_and_single_line_cqi_invariants():
     assert "font-size: 1.78cqi;" in styles_css
 
 
+def test_hero_example_is_a_corpus_query_with_its_compiled_sql():
+    """The hero shows a corpus query and the SQL the compiler writes for it."""
+    import html as html_lib
+
+    index_html = (REPO_ROOT / "website" / "index.html").read_text(encoding="utf-8")
+    codes = re.findall(r'<pre class="hero-code[^"]*"><code>(.*?)</code></pre>', index_html, re.S)
+    assert len(codes) == 2, "the hero holds one SSQL pane and one SQL pane"
+    hero_ssql, hero_sql = (html_lib.unescape(re.sub(r"<[^>]+>", "", c)) for c in codes)
+
+    source = SCHEMA_PATH.parent / "06_books_under_20_dollars.सं"
+    assert hero_ssql.split() == source.read_text(encoding="utf-8").split(), (
+        f"the hero's SSQL is {source.name}, word for word"
+    )
+
+    compiler = ssql.Compiler(SCHEMA_PATH.read_text(encoding="utf-8"), "sqlite")
+    compiled = compiler.compile_safe(hero_ssql)
+    assert compiled.success, f"the hero's SSQL compiles: {compiled.error}"
+    body = "\n".join(l for l in compiled.sql.splitlines() if not l.startswith("--")).strip()
+    assert hero_sql.strip() == body, "the hero's SQL is the compiler's output"
+
+
 def test_nav_scrollspy_underline_indicator():
     styles_css = (REPO_ROOT / "website" / "styles.css").read_text(encoding="utf-8")
     app_js = (REPO_ROOT / "website" / "app.js").read_text(encoding="utf-8")

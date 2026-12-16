@@ -197,12 +197,16 @@
 
         <div class="hero-card" aria-label="SSQL to SQL Example">
           <pre class="hero-code"><code><span class="tok-panchami" title="पञ्चमी बहुवचनम् (Ablative Plural) = FROM books">पुस्तकेभ्यः</span>
-    <span class="tok-ident" title="नपुंसकलिङ्गम् एकवचनम् (Neuter Singular) = price">मूल्यम्</span> <span class="tok-num">२०</span> <span class="tok-pronoun" title="Neuter Ablative Pronoun = than that">इत्यस्मात्</span> <span class="tok-adj" title="Neuter Singular Adjective = greater">अधिकम्</span> <span class="tok-kw">इति नियमेन</span>
+    <span class="tok-ident" title="नपुंसकलिङ्गम् एकवचनम् (Neuter Singular) = price">मूल्यम्</span> <span class="tok-num">२०</span> <span class="tok-pronoun" title="Neuter Ablative Pronoun = than that">इत्यस्मात्</span> <span class="tok-adj" title="Neuter Singular Adjective = less">न्यूनम्</span> <span class="tok-kw" title="is">अस्ति</span> <span class="tok-kw">इति नियमेन</span>
     <span class="tok-ident">शीर्षकम्</span> <span class="tok-kw">च</span> <span class="tok-ident">मूल्यम्</span> <span class="tok-kw">च</span>
 <span class="tok-verb" title="Karmaṇi Loṭ Dual Verb (agrees with 2 projected columns)">आह्रियेताम्</span> <span class="tok-danda">।</span></code></pre>
-          <pre class="hero-code hero-sql"><code>SELECT t1.title, t1.price
-FROM books t1
-WHERE t1.price &gt; 20;</code></pre>
+          <pre class="hero-code hero-sql"><code>SELECT
+    t1.title,
+    t1.price
+FROM
+    books t1
+WHERE
+    t1.price &lt; 20;</code></pre>
         </div>
       </div>
     </section>
