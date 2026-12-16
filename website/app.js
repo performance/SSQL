@@ -529,7 +529,7 @@ function setupThemeToggle() {
 
   // Hydrate initial active states
   const currentScale = Number(localStorage.getItem("ssql-scale") || 105);
-  const currentTheme = localStorage.getItem("ssql-theme") || "bhojpatra";
+  const currentTheme = localStorage.getItem("ssql-theme") || "sphatika";
   const currentFont = localStorage.getItem("ssql-font") || "sans";
   applyScale(currentScale);
   document.querySelectorAll(".theme-swatch-btn").forEach((b) => {
@@ -591,7 +591,7 @@ function setupThemeToggle() {
         (meta.content === "light dark" &&
           window.matchMedia("(prefers-color-scheme: dark)").matches);
       if (isCurrentlyDark) {
-        const nextLight = localStorage.getItem("ssql-last-light") || "bhojpatra";
+        const nextLight = localStorage.getItem("ssql-last-light") || "sphatika";
         applyTheme(nextLight);
       } else {
         const nextDark = localStorage.getItem("ssql-last-dark") || "nisha";

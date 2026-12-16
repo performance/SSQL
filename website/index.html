@@ -12,7 +12,7 @@
     try {
       const savedScheme = localStorage.getItem("color-scheme") ?? "light dark";
       document.querySelector('meta[name="color-scheme"]').content = savedScheme;
-      const savedTheme = localStorage.getItem("ssql-theme") ?? "bhojpatra";
+      const savedTheme = localStorage.getItem("ssql-theme") ?? "sphatika";
       const savedFont = localStorage.getItem("ssql-font") ?? "sans";
       const savedScale = localStorage.getItem("ssql-scale") ?? "105";
       document.documentElement.dataset.theme = savedTheme;
@@ -127,14 +127,14 @@
       <div class="popover-section">
         <span class="popover-label">Color Theme (वर्णयोजना)</span>
         <div class="theme-swatch-grid" role="radiogroup" aria-label="Color Themes">
-          <button type="button" class="theme-swatch-btn active" data-theme-choice="bhojpatra" data-scheme="light">
+          <button type="button" class="theme-swatch-btn" data-theme-choice="bhojpatra" data-scheme="light">
             <span class="swatch-preview swatch-bhojpatra" aria-hidden="true">अ</span>
             <span class="swatch-info">
               <strong>भूर्जपत्रम्</strong>
               <small>Manuscript Light</small>
             </span>
           </button>
-          <button type="button" class="theme-swatch-btn" data-theme-choice="sphatika" data-scheme="light">
+          <button type="button" class="theme-swatch-btn active" data-theme-choice="sphatika" data-scheme="light">
             <span class="swatch-preview swatch-sphatika" aria-hidden="true">अ</span>
             <span class="swatch-info">
               <strong>स्फटिकः</strong>
@@ -204,10 +204,6 @@
             <a href="reference.html" class="btn btn-secondary">Quick Reference</a>
             <a href="#downloads" class="btn btn-secondary">Download Compiler &amp; VSIX</a>
           </div>
-          <p class="hero-lead">
-            The <a href="reference.html">quick reference</a> holds the whole language on one page: every form beside its SQL, with a checked example.
-            For AI agents: <a href="llms.txt">llms.txt</a> and <a href="llms-full.txt">llms-full.txt</a>.
-          </p>
         </div>
 
         <div class="hero-card" aria-label="SSQL to SQL Example">
@@ -737,6 +733,7 @@ ORDER BY price DESC;</textarea>
         <a href="#constitution">The SSQL Constitution (संविधानम्)</a> •
         <a href="reference.html">Quick Reference</a> •
         <a href="llms.txt">llms.txt</a> •
+        <a href="llms-full.txt">llms-full.txt</a> •
         <a href="#downloads">Download CLI, LSP &amp; VSIX</a>
       </p>
     </div>

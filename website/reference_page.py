@@ -16,17 +16,109 @@ From `docs/reference/quick-reference.md`, written into `website/`:
 The quick reference uses a small part of Markdown (headings, paragraphs,
 tables, lists, fenced code, inline code, emphasis and links); `render` covers
 exactly that part.
+
+Code is highlighted when the page is built, with the playground's colour
+classes (`hl-…`), so the page still needs no script. An SSQL word takes its
+class from the VS Code grammar, which `tests/vocabulary_test.rs` keeps in
+step with the compiler's vocabulary; the SQL is the compiler's output, which
+writes keywords in capitals and a function directly before its `(`.
 """
 
 from __future__ import annotations
 
 import html
+import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 SITE = "https://performance.github.io/SSQL/"
 REPO = "https://github.com/performance/SSQL"
 BRANCH = "research_preview"
+GRAMMAR = Path(__file__).resolve().parent.parent / "editors" / "vscode" / "syntaxes" / "ssql.tmLanguage.json"
+
+# The grammar's scopes, as the playground's colour classes.
+SCOPE_CLASSES = (
+    ("keyword.other.dml", "hl-verb"),
+    ("keyword.operator.comparison", "hl-comp"),
+    ("keyword.operator.date", "hl-agg"),
+    ("support.function", "hl-agg"),
+    ("storage.type", "hl-type"),
+    ("keyword", "hl-clause"),
+)
+WORD_PATTERN = re.compile(r"^\(\?:\^\|\(\?<=\[\\s\(\),।\]\)\)\((.*)\)\(\?=\[\\s\(\),।\]\|\$\)$")
+SSQL_TOKEN = re.compile(r'//[^\n]*|"(?:\\.|[^"\\])*"|[।॥]|\s+|[^\s"।॥]+')
+SSQL_NUMBER = re.compile(r"^-?[०-९]+(?:\.[०-९]+)?$")
+SQL_TOKEN = re.compile(r"--[^\n]*|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|\s+|[A-Za-z_]\w*(?=\()|[A-Za-z_]\w*"
+                       r"|[$?]\d*|\d+(?:\.\d+)?|.")
+SQL_STATEMENTS = {"SELECT", "INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "WITH", "BEGIN", "COMMIT", "ROLLBACK"}
+
+
+@lru_cache(maxsize=1)
+def word_classes() -> dict[str, str]:
+    """Each word the VS Code grammar highlights, with its colour class. A word
+    in two patterns takes the first, as in the editor."""
+    grammar = json.loads(GRAMMAR.read_text(encoding="utf-8"))
+    classes: dict[str, str] = {}
+    for top in grammar["patterns"]:
+        group = grammar["repository"].get(top.get("include", "").lstrip("#"), {})
+        for pattern in group.get("patterns", [group]):
+            found = WORD_PATTERN.match(pattern.get("match", ""))
+            if not found:
+                continue
+            cls = next(c for prefix, c in SCOPE_CLASSES if pattern["name"].startswith(prefix))
+            for word in found.group(1).replace("\\x{0902}", "\u0902").split("|"):
+                classes.setdefault(word, cls)
+    return classes
+
+
+def span(cls: str, text: str) -> str:
+    escaped = html.escape(text, quote=False)
+    return f'<span class="{cls}">{escaped}</span>' if cls else escaped
+
+
+def highlight_ssql(code: str) -> str:
+    classes = word_classes()
+    out = []
+    for token in SSQL_TOKEN.findall(code):
+        if token.startswith("//"):
+            cls = "hl-comment"
+        elif token.startswith('"'):
+            cls = "hl-str"
+        elif token in "।॥":
+            cls = "hl-danda"
+        elif token.isspace():
+            cls = ""
+        elif SSQL_NUMBER.match(token):
+            cls = "hl-num"
+        else:
+            cls = classes.get(token, "")
+            if not cls and token.endswith("पर्यन्तम्"):
+                cls = "hl-clause" if classes.get(token[: -len("पर्यन्तम्")]) else ""
+        out.append(span(cls, token))
+    return "".join(out)
+
+
+def highlight_sql(code: str) -> str:
+    out = []
+    for found in SQL_TOKEN.finditer(code):
+        token = found.group()
+        if token.startswith("--"):
+            cls = "hl-comment"
+        elif token.startswith("'"):
+            cls = "hl-str"
+        elif token == ";":
+            cls = "hl-danda"
+        elif token[0].isdigit() or token[0] in "$?":
+            cls = "hl-num"
+        elif code.startswith("(", found.end()) and (token[0].isalpha() or token[0] == "_"):
+            cls = "hl-agg"
+        elif token.isupper() and len(token) > 1:
+            cls = "hl-verb" if token in SQL_STATEMENTS else "hl-clause"
+        else:
+            cls = ""
+        out.append(span(cls, token))
+    return "".join(out)
 
 
 def absolute_link(target: str, doc_dir: str) -> str:
@@ -55,7 +147,9 @@ def inline(text: str, doc_dir: str) -> str:
     out = []
     for piece in pieces:
         if piece.startswith("`") and piece.endswith("`") and len(piece) > 1:
-            out.append(f"<code>{html.escape(piece[1:-1].replace(chr(92) + '|', '|'))}</code>")
+            code = piece[1:-1].replace(chr(92) + '|', '|')
+            shown = highlight_ssql(code) if re.search("[\u0900-\u097F]", code) else html.escape(code)
+            out.append(f"<code>{shown}</code>")
             continue
         s = html.escape(piece.replace("\\|", "|"), quote=False)
         s = re.sub(r"&lt;(https?://[^&\s]+)&gt;", lambda m: f'<a href="{m.group(1)}">{m.group(1)}</a>', s)
@@ -111,10 +205,10 @@ def render(markdown: str, doc_dir: str) -> tuple[str, list[tuple[str, str]]]:
                     i = m + 1
                 out.append('<figure class="example">')
                 out.append(f'<div class="pane ssql"><span class="label">SSQL</span>'
-                           f'<pre lang="sa"><code>{html.escape(code)}</code></pre></div>')
+                           f'<pre lang="sa"><code>{highlight_ssql(code)}</code></pre></div>')
                 if sql is not None:
                     out.append(f'<div class="pane sql"><span class="label">{target}</span>'
-                               f'<pre><code>{html.escape(sql)}</code></pre></div>')
+                               f'<pre><code>{highlight_sql(sql)}</code></pre></div>')
                 out.append("</figure>")
             else:
                 out.append(f'<pre class="{html.escape(lang)}"><code>{html.escape(code)}</code></pre>')
@@ -194,6 +288,17 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
 .pane pre { margin: 0; font-size: .88rem; line-height: 1.5; }
 .pane.ssql pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.hl-verb { color: #1d5c63; font-weight: 700; }
+.hl-clause, .hl-num, .hl-danda { color: #b44313; font-weight: 600; }
+.hl-comp { color: #8e3b86; font-weight: 600; }
+.hl-agg { color: #1f6f43; font-weight: 600; }
+.hl-type { color: #9a5b13; font-weight: 600; }
+.hl-str { color: #137333; }
+.hl-comment { color: var(--muted); font-style: italic; }
+@media (prefers-color-scheme: dark) {
+  .hl-verb { color: #58c4d0; } .hl-clause, .hl-num, .hl-danda { color: #ff8c5a; }
+  .hl-comp { color: #e296db; } .hl-agg { color: #7cd9a2; } .hl-type { color: #f4be75; }
+  .hl-str { color: #81c995; } }
 header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-size: .9rem; }
 @media (max-width: 52rem) { .layout { grid-template-columns: 1fr; }
   nav.contents { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); } }
