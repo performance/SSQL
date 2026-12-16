@@ -7,3 +7,4 @@ src/ssql_parser/expr.rs | DeniedWord | पिज्जाप्रकारा�
 src/ssql_parser/expr.rs | FinalAnusvara | पिज्जाप्रकाराणां | 1
 website/app.js | FinalAnusvara | सं | 1
 website/index.html | FinalAnusvara | सं | 1
+website/reference.html | FinalAnusvara | सं | 1
