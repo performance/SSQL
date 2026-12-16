@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>SSQL Quick Reference • संस्कृतम् SQL 0.6.1</title>
 <meta name="description" content="The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam (Sanskrit), on one page: every form beside its SQL, with a checked example that compiles to SQLite and PostgreSQL.">
 <meta property="og:title" content="SSQL Quick Reference">
@@ -11,62 +12,159 @@
 <link rel="alternate" type="text/markdown" href="llms-full.txt" title="The quick reference as Markdown">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;600&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Noto+Sans+Devanagari:wght@400;500;600;700&amp;family=Tiro+Devanagari+Sanskrit:ital@0;1&amp;display=swap" rel="stylesheet">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="styles.css">
 <style>
-:root { color-scheme: light dark; --ink: #2a1d16; --paper: #fffaf2; --accent: #8c2d19;
-  --rule: #e6d8c6; --pane: #f6ecdd; --pane-sql: #eef0f3; --muted: #6b5a4e; }
-@media (prefers-color-scheme: dark) {
-  :root { --ink: #efe6da; --paper: #1b1512; --accent: #e3835f; --rule: #3a2f28;
-    --pane: #261d18; --pane-sql: #1e2126; --muted: #b3a294; } }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink);
-  font: 16px/1.6 Inter, "Noto Sans Devanagari", system-ui, sans-serif; }
-.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); max-width: 78rem; margin: 0 auto; }
-nav.contents { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto;
-  padding: 1.5rem 1rem; font-size: .9rem; border-right: 1px solid var(--rule); }
+.ref-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); max-inline-size: 78rem; margin: 0 auto; }
+nav.contents { position: sticky; inset-block-start: 4.5rem; align-self: start; max-block-size: calc(100vh - 4.5rem);
+  overflow: auto; padding: 1.5rem 1rem; font-size: .9rem; border-inline-end: 1px solid var(--border-subtle); }
 nav.contents ol { list-style: none; padding: 0; margin: 0; }
-nav.contents a { color: var(--ink); text-decoration: none; display: block; padding: .15rem 0; }
-nav.contents a:hover { color: var(--accent); }
-main { padding: 1.5rem 2rem 4rem; min-width: 0; }
-h1 { color: var(--accent); margin-top: 0; }
-h2 { color: var(--accent); border-bottom: 2px solid var(--rule); padding-bottom: .25rem; margin-top: 2.5rem; }
-a { color: var(--accent); }
-code, pre { font-family: "JetBrains Mono", "Noto Sans Devanagari", ui-monospace, monospace; }
-p code, li code, td code { background: var(--pane); padding: .05rem .3rem; border-radius: 4px; font-size: .92em; }
+nav.contents a { color: var(--text-secondary); text-decoration: none; display: block; padding: .15rem 0; }
+nav.contents a:hover { color: var(--brand-primary); }
+.ref-main { padding: 1.5rem 2rem 4rem; min-inline-size: 0; }
+.ref-main :is(h1, h2, h3, h4) { scroll-margin-block-start: 5rem; }
+.ref-main h1 { color: var(--brand-primary); margin-block: 0 .25rem; }
+.ref-main h2 { color: var(--brand-primary); border-block-end: 2px solid var(--border-subtle);
+  padding-block-end: .25rem; margin-block-start: 2.5rem; }
+.ref-main a { color: var(--brand-primary); }
+.ref-meta { color: var(--text-secondary); font-size: .85rem; margin-block: 0 1.5rem; }
+.ref-main :is(p, li, td) code { background: var(--bg-elevated); padding: .05rem .3rem; border-radius: 4px; font-size: .92em; }
 .table-wrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
-th, td { border-bottom: 1px solid var(--rule); padding: .4rem .6rem; text-align: left; vertical-align: top; }
-th { color: var(--muted); font-weight: 600; }
-figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: .5rem; margin: 1rem 0; }
-.pane { border-radius: 8px; padding: .5rem .8rem; overflow-x: auto; }
-.pane.ssql { background: var(--pane); }
-.pane.sql { background: var(--pane-sql); }
+.ref-main table { margin: 1rem 0; font-size: .92rem; }
+.ref-main thead { position: static; }
+.ref-main th { color: var(--text-secondary); font-weight: 600; vertical-align: top; }
+.ref-main td { vertical-align: top; }
+figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: .5rem; margin: 1rem 0; }
+.pane { border-radius: 8px; padding: .5rem .8rem; overflow-x: auto; border: 1px solid var(--border-subtle); }
+.pane.ssql { background: var(--bg-surface); }
+.pane.sql { background: var(--bg-elevated); }
 .pane pre { margin: 0; font-size: .88rem; line-height: 1.5; }
 .pane.ssql pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.hl-verb { color: #1d5c63; font-weight: 700; }
-.hl-clause, .hl-num, .hl-danda { color: #b44313; font-weight: 600; }
-.hl-comp { color: #8e3b86; font-weight: 600; }
-.hl-agg { color: #1f6f43; font-weight: 600; }
-.hl-type { color: #9a5b13; font-weight: 600; }
-.hl-str { color: #137333; }
-.hl-comment { color: var(--muted); font-style: italic; }
-@media (prefers-color-scheme: dark) {
-  .hl-verb { color: #58c4d0; } .hl-clause, .hl-num, .hl-danda { color: #ff8c5a; }
-  .hl-comp { color: #e296db; } .hl-agg { color: #7cd9a2; } .hl-type { color: #f4be75; }
-  .hl-str { color: #81c995; } }
-header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-size: .9rem; }
-@media (max-width: 52rem) { .layout { grid-template-columns: 1fr; }
-  nav.contents { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); } }
-@media print { nav.contents, header.site { display: none; } .layout { display: block; }
+.label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+@media (max-width: 52rem) { .ref-layout { grid-template-columns: 1fr; }
+  nav.contents { position: static; max-block-size: none; border-inline-end: 0; border-block-end: 1px solid var(--border-subtle); } }
+@media print { nav.contents, .site-header { display: none; } .ref-layout { display: block; }
   figure.example, tr { break-inside: avoid; } }
 </style>
 </head>
 <body>
-<header class="site"><a href="./">SSQL home and playground</a> • version 0.6.1 •
-<a href="llms-full.txt">this page as Markdown</a></header>
-<div class="layout">
+<a href="#reference" class="skip-link">Skip to the reference</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="./" class="brand">
+        <span class="brand-emblem" lang="sa" aria-hidden="true">सं</span>
+        <span class="brand-title"><span lang="sa">संस्कृतम्</span> SQL <span class="badge-version">v0.6.1</span></span>
+      </a>
+      <nav class="site-nav" aria-label="Primary Navigation">
+        <a href="./#playground">Playground</a>
+        <a href="./#tutorials">Tutorials</a>
+        <a href="reference.html" aria-current="page">Quick Reference</a>
+        <a href="./#downloads">Downloads</a>
+        <a href="./#constitution">Constitution</a>
+        <a href="./#karaka-system">Kāraka Grammar</a>
+      </nav>
+      <div class="header-actions">
+        <div class="quick-zoom-group" role="group" aria-label="Text Size &amp; Appearance">
+          <button type="button" id="btn-font-dec" class="zoom-step-btn" title="Decrease font size">A−</button>
+          <button type="button" id="btn-font-reset-inline" class="zoom-step-btn zoom-reset-inline-btn" title="Click to reset font size (105%)">
+            <span id="font-scale-badge" class="scale-badge">105%</span>
+          </button>
+          <button type="button" id="btn-font-inc" class="zoom-step-btn" title="Increase font size">A+</button>
+          <button type="button" id="btn-appearance" class="appearance-toggle-btn" commandfor="appearance-popover" command="toggle-popover" title="Customize Theme, Font &amp; Text Size">
+            <span aria-hidden="true">Aa</span>
+          </button>
+        </div>
+        <button type="button" id="theme-toggle" class="theme-toggle-btn" title="Toggle light or dark color scheme">
+          <span class="theme-option-dark">
+            <span aria-hidden="true">🌙</span>
+            <span class="visually-hidden">Switch to dark theme</span>
+          </span>
+          <span class="theme-option-light">
+            <span aria-hidden="true">☀️</span>
+            <span class="visually-hidden">Switch to light theme</span>
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Declarative Appearance Popover (Theme, Font Pairing & Text Size) -->
+    <div id="appearance-popover" class="appearance-popover" popover aria-label="Appearance Settings">
+      <div class="popover-section">
+        <div class="popover-section-header">
+          <span class="popover-label">Text &amp; Devanagari Size</span>
+          <button type="button" id="btn-font-reset" class="popover-reset-btn">Reset (105%)</button>
+        </div>
+        <div class="scale-presets" role="group" aria-label="Font size presets">
+          <button type="button" class="scale-preset-btn" data-scale="95">95%</button>
+          <button type="button" class="scale-preset-btn active" data-scale="105">105%</button>
+          <button type="button" class="scale-preset-btn" data-scale="115">115%</button>
+          <button type="button" class="scale-preset-btn" data-scale="125">125%</button>
+          <button type="button" class="scale-preset-btn" data-scale="140">140%</button>
+        </div>
+      </div>
+
+      <div class="popover-section">
+        <span class="popover-label">Color Theme (वर्णयोजना)</span>
+        <div class="theme-swatch-grid" role="radiogroup" aria-label="Color Themes">
+          <button type="button" class="theme-swatch-btn" data-theme-choice="bhojpatra" data-scheme="light">
+            <span class="swatch-preview swatch-bhojpatra" aria-hidden="true">अ</span>
+            <span class="swatch-info">
+              <strong>भूर्जपत्रम्</strong>
+              <small>Manuscript Light</small>
+            </span>
+          </button>
+          <button type="button" class="theme-swatch-btn active" data-theme-choice="sphatika" data-scheme="light">
+            <span class="swatch-preview swatch-sphatika" aria-hidden="true">अ</span>
+            <span class="swatch-info">
+              <strong>स्फटिकः</strong>
+              <small>Daylight Crisp</small>
+            </span>
+          </button>
+          <button type="button" class="theme-swatch-btn" data-theme-choice="tamrapatta" data-scheme="light">
+            <span class="swatch-preview swatch-tamrapatta" aria-hidden="true">अ</span>
+            <span class="swatch-info">
+              <strong>ताम्रपट्टः</strong>
+              <small>Sepia Reader</small>
+            </span>
+          </button>
+          <button type="button" class="theme-swatch-btn" data-theme-choice="nisha" data-scheme="dark">
+            <span class="swatch-preview swatch-nisha" aria-hidden="true">अ</span>
+            <span class="swatch-info">
+              <strong>निशा</strong>
+              <small>Midnight Dark</small>
+            </span>
+          </button>
+          <button type="button" class="theme-swatch-btn" data-theme-choice="tamala" data-scheme="dark">
+            <span class="swatch-preview swatch-tamala" aria-hidden="true">अ</span>
+            <span class="swatch-info">
+              <strong>तमालः</strong>
+              <small>Pitch OLED</small>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div class="popover-section">
+        <span class="popover-label">Typography &amp; Devanagari Font (लिपिः)</span>
+        <div class="font-choice-grid" role="radiogroup" aria-label="Font Family">
+          <button type="button" class="font-choice-btn active" data-font-choice="sans">
+            <span class="font-sample font-sample-sans">पुस्तकेभ्यः</span>
+            <small>Modern Sans (Noto Sans + Inter)</small>
+          </button>
+          <button type="button" class="font-choice-btn" data-font-choice="serif">
+            <span class="font-sample font-sample-serif">पुस्तकेभ्यः</span>
+            <small>Classical Śāstra (Tiro Sanskrit + Serif)</small>
+          </button>
+          <button type="button" class="font-choice-btn" data-font-choice="mono">
+            <span class="font-sample font-sample-mono">पुस्तकेभ्यः</span>
+            <small>Developer Mono (JetBrains Mono)</small>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+<div class="ref-layout">
 <nav class="contents" aria-label="Contents"><ol>
 <li><a href="#how-a-statement-reads">How a statement reads</a></li>
 <li><a href="#writing-ssql">Writing SSQL</a></li>
@@ -92,7 +190,8 @@ header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-s
 <li><a href="#common-patterns">Common patterns</a></li>
 <li><a href="#grammar-at-a-glance">Grammar at a glance</a></li>
 </ol></nav>
-<main>
+<main id="reference" class="ref-main">
+<p class="ref-meta">Version 0.6.1 • <a href="llms-full.txt">this page as Markdown</a></p>
 <h1 id="ssql-quick-reference">SSQL Quick Reference</h1>
 <p>The whole of SSQL (संस्कृतम् SQL) on one page: every form, with its SQL counterpart and a complete example. SSQL is a relational query language whose every statement is a Samskrutam sentence; it compiles to SQL for SQLite and PostgreSQL.</p>
 <p>Every example below runs on the University Bookstore database (<code>examples/university_bookstore/SAMSQL/schema.सं</code>). The SQL under each example is what the compiler writes for SQLite. A check (<code>scripts/check_quick_reference.py</code>) compiles every example for both databases, runs it, and confirms that every form in the tables appears in an example.</p>

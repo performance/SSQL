@@ -8,18 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Noto+Sans+Devanagari:wght@400;500;600;700&amp;family=Tiro+Devanagari+Sanskrit:ital@0;1&amp;display=swap" rel="stylesheet">
-  <script>
-    try {
-      const savedScheme = localStorage.getItem("color-scheme") ?? "light dark";
-      document.querySelector('meta[name="color-scheme"]').content = savedScheme;
-      const savedTheme = localStorage.getItem("ssql-theme") ?? "sphatika";
-      const savedFont = localStorage.getItem("ssql-font") ?? "sans";
-      const savedScale = localStorage.getItem("ssql-scale") ?? "105";
-      document.documentElement.dataset.theme = savedTheme;
-      document.documentElement.dataset.font = savedFont;
-      document.documentElement.style.setProperty("--ui-scale", `${savedScale}%`);
-    } catch (e) {}
-  </script>
+  <script src="theme.js"></script>
   <title>संस्कृतम् SQL (SSQL) • SQL in Samskrutam (Sanskrit)</title>
   <meta name="description" content="SSQL (संस्कृतम् SQL) is a SQL query language written in Samskrutam (Sanskrit): every query is a Sanskrit sentence in Devanāgarī, checked by Pāṇinian grammar for case, gender and number, and compiled to SQLite and PostgreSQL.">
   <link rel="canonical" href="https://performance.github.io/SSQL/">

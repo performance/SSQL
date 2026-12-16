@@ -2,9 +2,11 @@
 
 From `docs/reference/quick-reference.md`, written into `website/`:
 
-- `reference.html`: the whole reference as one static page. It needs no
-  script, so a crawler, a screen reader or an agent that fetches the page
-  reads all of it.
+- `reference.html`: the whole reference as one static page. Its text needs
+  no script, so a crawler, a screen reader or an agent that fetches the page
+  reads all of it. It wears the home page's header (navigation and the
+  appearance controls, copied from `index.html` at build time) and the
+  site's stylesheet; `theme.js` applies the reader's chosen theme.
 - `llms.txt`: the site's map for language models (https://llmstxt.org): what
   SSQL is, and where the full text is.
 - `llms-full.txt`: the quick reference and the constitution as Markdown, in
@@ -18,7 +20,7 @@ tables, lists, fenced code, inline code, emphasis and links); `render` covers
 exactly that part.
 
 Code is highlighted when the page is built, with the playground's colour
-classes (`hl-…`), so the page still needs no script. An SSQL word takes its
+classes (`hl-…`), so the highlighting needs no script. An SSQL word takes its
 class from the VS Code grammar, which `tests/vocabulary_test.rs` keeps in
 step with the compiler's vocabulary; the SQL is the compiler's output, which
 writes keywords in capitals and a function directly before its `(`.
@@ -35,6 +37,7 @@ from pathlib import Path
 SITE = "https://performance.github.io/SSQL/"
 REPO = "https://github.com/performance/SSQL"
 BRANCH = "research_preview"
+INDEX = Path(__file__).resolve().parent / "index.html"
 GRAMMAR = Path(__file__).resolve().parent.parent / "editors" / "vscode" / "syntaxes" / "ssql.tmLanguage.json"
 
 # The grammar's scopes, as the playground's colour classes.
@@ -256,60 +259,56 @@ def render(markdown: str, doc_dir: str) -> tuple[str, list[tuple[str, str]]]:
 
 
 STYLE = """
-:root { color-scheme: light dark; --ink: #2a1d16; --paper: #fffaf2; --accent: #8c2d19;
-  --rule: #e6d8c6; --pane: #f6ecdd; --pane-sql: #eef0f3; --muted: #6b5a4e; }
-@media (prefers-color-scheme: dark) {
-  :root { --ink: #efe6da; --paper: #1b1512; --accent: #e3835f; --rule: #3a2f28;
-    --pane: #261d18; --pane-sql: #1e2126; --muted: #b3a294; } }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--paper); color: var(--ink);
-  font: 16px/1.6 Inter, "Noto Sans Devanagari", system-ui, sans-serif; }
-.layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); max-width: 78rem; margin: 0 auto; }
-nav.contents { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto;
-  padding: 1.5rem 1rem; font-size: .9rem; border-right: 1px solid var(--rule); }
+.ref-layout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); max-inline-size: 78rem; margin: 0 auto; }
+nav.contents { position: sticky; inset-block-start: 4.5rem; align-self: start; max-block-size: calc(100vh - 4.5rem);
+  overflow: auto; padding: 1.5rem 1rem; font-size: .9rem; border-inline-end: 1px solid var(--border-subtle); }
 nav.contents ol { list-style: none; padding: 0; margin: 0; }
-nav.contents a { color: var(--ink); text-decoration: none; display: block; padding: .15rem 0; }
-nav.contents a:hover { color: var(--accent); }
-main { padding: 1.5rem 2rem 4rem; min-width: 0; }
-h1 { color: var(--accent); margin-top: 0; }
-h2 { color: var(--accent); border-bottom: 2px solid var(--rule); padding-bottom: .25rem; margin-top: 2.5rem; }
-a { color: var(--accent); }
-code, pre { font-family: "JetBrains Mono", "Noto Sans Devanagari", ui-monospace, monospace; }
-p code, li code, td code { background: var(--pane); padding: .05rem .3rem; border-radius: 4px; font-size: .92em; }
+nav.contents a { color: var(--text-secondary); text-decoration: none; display: block; padding: .15rem 0; }
+nav.contents a:hover { color: var(--brand-primary); }
+.ref-main { padding: 1.5rem 2rem 4rem; min-inline-size: 0; }
+.ref-main :is(h1, h2, h3, h4) { scroll-margin-block-start: 5rem; }
+.ref-main h1 { color: var(--brand-primary); margin-block: 0 .25rem; }
+.ref-main h2 { color: var(--brand-primary); border-block-end: 2px solid var(--border-subtle);
+  padding-block-end: .25rem; margin-block-start: 2.5rem; }
+.ref-main a { color: var(--brand-primary); }
+.ref-meta { color: var(--text-secondary); font-size: .85rem; margin-block: 0 1.5rem; }
+.ref-main :is(p, li, td) code { background: var(--bg-elevated); padding: .05rem .3rem; border-radius: 4px; font-size: .92em; }
 .table-wrap { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
-th, td { border-bottom: 1px solid var(--rule); padding: .4rem .6rem; text-align: left; vertical-align: top; }
-th { color: var(--muted); font-weight: 600; }
-figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-  gap: .5rem; margin: 1rem 0; }
-.pane { border-radius: 8px; padding: .5rem .8rem; overflow-x: auto; }
-.pane.ssql { background: var(--pane); }
-.pane.sql { background: var(--pane-sql); }
+.ref-main table { margin: 1rem 0; font-size: .92rem; }
+.ref-main thead { position: static; }
+.ref-main th { color: var(--text-secondary); font-weight: 600; vertical-align: top; }
+.ref-main td { vertical-align: top; }
+figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: .5rem; margin: 1rem 0; }
+.pane { border-radius: 8px; padding: .5rem .8rem; overflow-x: auto; border: 1px solid var(--border-subtle); }
+.pane.ssql { background: var(--bg-surface); }
+.pane.sql { background: var(--bg-elevated); }
 .pane pre { margin: 0; font-size: .88rem; line-height: 1.5; }
 .pane.ssql pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.hl-verb { color: #1d5c63; font-weight: 700; }
-.hl-clause, .hl-num, .hl-danda { color: #b44313; font-weight: 600; }
-.hl-comp { color: #8e3b86; font-weight: 600; }
-.hl-agg { color: #1f6f43; font-weight: 600; }
-.hl-type { color: #9a5b13; font-weight: 600; }
-.hl-str { color: #137333; }
-.hl-comment { color: var(--muted); font-style: italic; }
-@media (prefers-color-scheme: dark) {
-  .hl-verb { color: #58c4d0; } .hl-clause, .hl-num, .hl-danda { color: #ff8c5a; }
-  .hl-comp { color: #e296db; } .hl-agg { color: #7cd9a2; } .hl-type { color: #f4be75; }
-  .hl-str { color: #81c995; } }
-header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-size: .9rem; }
-@media (max-width: 52rem) { .layout { grid-template-columns: 1fr; }
-  nav.contents { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); } }
-@media print { nav.contents, header.site { display: none; } .layout { display: block; }
+.label { display: block; font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+@media (max-width: 52rem) { .ref-layout { grid-template-columns: 1fr; }
+  nav.contents { position: static; max-block-size: none; border-inline-end: 0; border-block-end: 1px solid var(--border-subtle); } }
+@media print { nav.contents, .site-header { display: none; } .ref-layout { display: block; }
   figure.example, tr { break-inside: avoid; } }
 """
+
+
+def site_header() -> tuple[str, str]:
+    """The home page's header and font link, for the reference. Links into the
+    home page's sections go to `./#…`; the compiler's status, which belongs
+    to the playground, is left out; Quick Reference is the current page."""
+    index = INDEX.read_text(encoding="utf-8")
+    header = re.search(r"  <header class=\"site-header\">.*?</header>", index, re.S).group()
+    header = re.sub(r"\s*<span id=\"runtime-status\".*?</span>", "", header, flags=re.S)
+    header = header.replace('href="#top"', 'href="./"').replace('href="#', 'href="./#')
+    header = header.replace('<a href="reference.html">', '<a href="reference.html" aria-current="page">')
+    fonts = re.search(r'<link href="https://fonts.googleapis.com/css2[^>]*>', index).group()
+    return header, fonts
 
 
 def reference_html(markdown: str, version: str) -> str:
     body, contents = render(markdown, "docs/reference")
     toc = "\n".join(f'<li><a href="#{ident}">{html.escape(text)}</a></li>' for ident, text in contents)
+    header, fonts = site_header()
     description = ("The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam "
                    "(Sanskrit), on one page: every form beside its SQL, with a checked example "
                    "that compiles to SQLite and PostgreSQL.")
@@ -318,6 +317,7 @@ def reference_html(markdown: str, version: str) -> str:
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>SSQL Quick Reference • संस्कृतम् SQL {html.escape(version)}</title>
 <meta name="description" content="{html.escape(description)}">
 <meta property="og:title" content="SSQL Quick Reference">
@@ -326,17 +326,20 @@ def reference_html(markdown: str, version: str) -> str:
 <link rel="alternate" type="text/markdown" href="llms-full.txt" title="The quick reference as Markdown">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400;500&amp;family=Noto+Sans+Devanagari:wght@400;600&amp;display=swap" rel="stylesheet">
+{fonts}
+<script src="theme.js"></script>
+<link rel="stylesheet" href="styles.css">
 <style>{STYLE}</style>
 </head>
 <body>
-<header class="site"><a href="./">SSQL home and playground</a> • version {html.escape(version)} •
-<a href="llms-full.txt">this page as Markdown</a></header>
-<div class="layout">
+<a href="#reference" class="skip-link">Skip to the reference</a>
+{header}
+<div class="ref-layout">
 <nav class="contents" aria-label="Contents"><ol>
 {toc}
 </ol></nav>
-<main>
+<main id="reference" class="ref-main">
+<p class="ref-meta">Version {html.escape(version)} • <a href="llms-full.txt">this page as Markdown</a></p>
 {body}
 </main>
 </div>

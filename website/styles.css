@@ -464,6 +464,13 @@ textarea.code-textarea {
   font-weight: 700;
 }
 
+/* The page the reader is on (the quick reference). */
+.site-nav a[aria-current="page"] {
+  color: var(--brand-primary);
+  border-block-end-color: var(--brand-primary);
+  font-weight: 700;
+}
+
 main section[id] {
   scroll-margin-block-start: 4.5rem;
 }

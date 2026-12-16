@@ -574,7 +574,7 @@ def test_second_review_fixes(playground_server):
 
 def test_quick_reference_pages_are_current_and_static():
     """reference.html, llms.txt and llms-full.txt are what the build writes
-    from docs/reference/quick-reference.md, and the page reads without a
+    from docs/reference/quick-reference.md, and its text reads without a
     script: every section and every example is in the HTML itself."""
     website = REPO_ROOT / "website"
     sys.path.insert(0, str(website))
@@ -589,7 +589,15 @@ def test_quick_reference_pages_are_current_and_static():
     assert (website / "llms-full.txt").read_text(encoding="utf-8") == reference_page.llms_full_txt(
         markdown, constitution, build_site.VERSION)
 
-    assert "<script" not in page
+    # The text reads without a script: the one script is the shared theme,
+    # which only changes the appearance.
+    assert re.findall(r"<script[^>]*>", page) == ['<script src="theme.js">']
+    assert (website / "theme.js").exists()
+    # The home page's header, so the reference is part of the same site.
+    assert 'class="site-header"' in page and 'id="appearance-popover"' in page
+    assert '<a href="reference.html" aria-current="page">' in page
+    header = page.split('<header class="site-header">')[1].split("</header>")[0]
+    assert 'href="#' not in header, "the header's links go to the home page's sections, ./#…"
     for heading in re.findall(r"^## (.+)$", markdown, flags=re.M):
         assert f'id="{reference_page.slug(heading)}"' in page, heading
     assert page.count('<figure class="example">') == markdown.count("```ssql")
