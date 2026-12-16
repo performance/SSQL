@@ -54,7 +54,23 @@ SKIP_PREFIXES = (
     "website/downloads/",
     "CHANGELOG.md",
     "scripts/check_native_text.py",
+    "src/linter.rs",  # LINT-006 warns against these words, so it names them
 )
+
+
+# The reference warns against a retired word by quoting it, e.g. "`स्तम्भः१`
+# for `col1` is wrong", because that is the word an AI reaches for first. In
+# these files a retired word may stand inside inline code (`…` or
+# <code>…</code>); anywhere else it is still an error, and an SSQL example
+# that used it would not compile against the bookstore.
+QUOTED_AS_WARNING = (
+    "docs/reference/quick-reference.md",
+    "website/reference_page.py",
+    "website/reference.html",
+    "website/llms.txt",
+    "website/llms-full.txt",
+)
+INLINE_CODE = re.compile(r"`[^`]*`|<code>.*?</code>")
 
 
 def tracked_files():
@@ -75,8 +91,9 @@ def main():
         except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
             continue
         for number, line in enumerate(text.splitlines(), 1):
+            prose = INLINE_CODE.sub("", line) if rel in QUOTED_AS_WARNING else line
             for word in RETIRED:
-                if word in line:
+                if word in prose:
                     found += 1
                     retired_seen.add(word)
                     print(f"{rel}:{number}: `{word}` is retired: {line.strip()[:120]}")

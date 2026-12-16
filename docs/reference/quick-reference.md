@@ -11,6 +11,10 @@ is what the compiler writes for SQLite. A check (`scripts/check_quick_reference.
 compiles every example for both databases, runs it, and confirms that every
 form in the tables appears in an example.
 
+To translate a SQL example that uses stand-in names such as `col1` or
+`table_name`, first give it real names from the bookstore: see
+[Names](#names).
+
 - Playground: <https://performance.github.io/SSQL/>
 - Constitution (the design principles): [constitution.md](constitution.md)
 - Tutorials: [SSQL for SQL developers](../tutorials/ssql-for-sql-developers/01-introduction.md)
@@ -138,6 +142,87 @@ FROM
     books t1
 WHERE
     ((t1.language = 'Sanskrit' OR t1.language = 'Hindi') AND t1.price < 20);
+```
+
+## Names
+
+Every table and attribute is named by a Samskrutam noun for what it holds,
+declared once in `schema.सं` with its stem, gender and number. The rest of
+the sentence follows from that declaration:
+- the case endings;
+- the gender of `समः` / `समा` / `समम्`;
+- the number of the verb.
+
+A table read from is plural, in the ablative: `पुस्तकेभ्यः`, "from the books".
+
+Every example on this page uses the University Bookstore's names
+(m. masculine, f. feminine, n. neuter):
+
+| Table | Attributes |
+|---|---|
+| `पुस्तकानि` books (n.) | `शीर्षकम्` title (n.), `मूल्यम्` price (n.), `भाषा` language (f.), `विधा` genre (f.), `प्रकाशनवर्षम्` publication_year (n.), `अङ्कः` isbn (m.), `लेखकसङ्ख्या` author_id (f.), `प्रकाशकसङ्ख्या` publisher_id (f.), `सङ्ख्या` id (f.) |
+| `लेखकाः` authors (m.) | `नाम` name (n.), `सङ्ख्या` id (f.) |
+| `प्रकाशकाः` publishers (m.) | `नाम` name (n.), `सङ्ख्या` id (f.) |
+| `ग्राहकाः` customers (m.) | `नाम` name (n.), `विद्युत्पत्रम्` email (n.), `सदस्यतास्तरः` membership_level (m.), `सङ्ख्या` id (f.) |
+| `विक्रयणानि` sales (n.) | `विक्रयणदिनाङ्कः` sale_date (m.), `सकलमूल्यम्` total_amount (n.), `ग्राहकसङ्ख्या` customer_id (f.), `आपणसङ्ख्या` store_id (f.), `विक्रयाधिकारिसङ्ख्या` sales_rep_id (f.), `सङ्ख्या` id (f.) |
+| `विक्रयणवस्तूनि` sale_items (n.) | `विक्रयणसङ्ख्या` sale_id (f.), `पुस्तकसङ्ख्या` book_id (f.), `परिमाणम्` quantity (n.), `विक्रयणसमयमूल्यम्` price_at_sale (n.), `सङ्ख्या` id (f.) |
+| `आपणाः` stores (m.) | `नाम` name (n.), `नगरम्` city (n.), `सङ्ख्या` id (f.) |
+| `वस्तुसूच्यः` inventory (f.) | `आपणसङ्ख्या` store_id (f.), `पुस्तकसङ्ख्या` book_id (f.), `भण्डारः` quantity (m.), `सङ्ख्या` id (f.) |
+| `समीक्षाः` reviews (f.) | `पुस्तकसङ्ख्या` book_id (f.), `ग्राहकसङ्ख्या` customer_id (f.), `मूल्याङ्कनम्` rating (n.), `टिप्पणी` comment (f.), `समीक्षादिनाङ्कः` review_date (m.), `सङ्ख्या` id (f.) |
+| `विक्रयाधिकारिणः` sales_reps (m.) | `नाम` name (n.), `विद्युत्पत्रम्` email (n.), `आपणसङ्ख्या` store_id (f.), `प्रबन्धकसङ्ख्या` manager_id (f.), `सङ्ख्या` id (f.) |
+
+### Translating SQL that uses stand-in names
+
+SQL tutorials and cheat sheets often use stand-in names such as
+`table_name`, `col1`, `col2` and `x`. SSQL has no stand-in names, because a
+name is a declared word with a gender and a number. To translate such an
+example:
+
+1. **Give it a meaning.** Choose a bookstore table and attributes that fit:
+   - text for `col1 = 'value'`;
+   - a number for `SUM(col)`;
+   - a date for a date function;
+   - two tables that share an id for a join.
+2. **Write the sentence** with those names, using the forms on this page.
+3. **Compile it** in the playground or with `ssql`.
+
+A new name is a Samskrutam word in Devanāgarī (the
+[constitution](constitution.md)'s native script and native words):
+- one word, its compound joined by sandhi;
+- no hyphen, underscore or space;
+- no borrowed word, transliteration or calque.
+
+A name holds no numerals. `स्तम्भः१` for `col1` is wrong, and so is any
+word with a digit in it. Write a number in a name as a word:
+`द्वितीयमूल्यम्`, the second price.
+
+The words for the parts of a database aren't names either: `पटलम्` (table),
+`स्तम्भः` (column), `पङ्क्तिः` (row). Name what the data is: `शीर्षकम्`, the
+title; `मूल्यम्`, the price.
+
+So `SELECT col1, col2 FROM table_name WHERE col1 = 'value' ORDER BY col2
+DESC LIMIT 10` becomes a question about books: the titles and prices of the
+ten dearest books in Sanskrit.
+
+```ssql
+पुस्तकेभ्यः
+    भाषा "Sanskrit" इत्यनया समा अस्ति इति नियमेन
+    मूल्यम् अवरोहः इति क्रमेण
+    १० इति मित्या
+    शीर्षकम् च मूल्यम् च
+आह्रियेताम् ।
+```
+
+```sql
+SELECT
+    t1.title,
+    t1.price
+FROM
+    books t1
+WHERE
+    t1.language = 'Sanskrit'
+ORDER BY t1.price DESC NULLS LAST
+LIMIT 10;
 ```
 
 ## Basics

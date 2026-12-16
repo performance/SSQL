@@ -5,11 +5,39 @@
 > meaning: the table is in the ablative ("from the books"), the filter in the
 > instrumental ("by the rule that …"), and the verb agrees in number with
 > what is fetched. The compiler checks that grammar and writes SQL for SQLite
-> and PostgreSQL. Version 0.6.0.
+> and PostgreSQL. Version 0.6.1.
 
 Start with the quick reference: every form of the language beside its SQL
 counterpart, with a complete example for each, all compiled and run on one
 sample database. The full text is in llms-full.txt.
+
+## Writing SSQL for someone
+
+- Copy forms from the quick reference. Each one there is compiled and run.
+- Use real names. Every table and attribute is a Samskrutam noun for what it
+  holds, declared with a stem, gender and number, and the sentence's grammar
+  follows from those. Write examples with the University Bookstore's names
+  (listed in the reference's "Names" section), or with the names in the
+  user's `schema.सं`.
+- A new name follows the constitution's first two rules (native script,
+  native words):
+  - a Samskrutam word in Devanāgarī, in a sense Samskrutam gives it. Modern
+    senses are welcome; borrowed words, transliterations of English words
+    and calques are kept out;
+  - one word: a compound is joined by sandhi, with no hyphen, underscore or
+    space;
+  - no numerals anywhere in it, Devanāgarī or Latin: `स्तम्भः१` is wrong.
+    Write a number in a name as a word: `द्वितीयमूल्यम्`, the second price;
+  - a word for what the data holds. The words for the parts of a database
+    aren't names: `पटलम्`, `स्तम्भः`, `पङ्क्तिः`.
+- To translate SQL that uses stand-in names (`table_name`, `col1`, `col2`),
+  first choose bookstore names that fit the example: `col1 = 'value'` is a
+  text attribute such as `भाषा`, and `SUM(col)` a number such as `मूल्यम्`.
+- A table read from is plural, in the ablative (`पुस्तकेभ्यः`). The verb
+  agrees with the number of things fetched (`आह्रियताम्`, `आह्रियेताम्`,
+  `आह्रियन्ताम्`). Every item of a list takes `च`, the last one too.
+- Say whether each example was compiled. The playground compiles in the
+  browser.
 
 ## Docs
 

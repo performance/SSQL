@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSQL Quick Reference • संस्कृतम् SQL 0.6.0</title>
+<title>SSQL Quick Reference • संस्कृतम् SQL 0.6.1</title>
 <meta name="description" content="The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam (Sanskrit), on one page: every form beside its SQL, with a checked example that compiles to SQLite and PostgreSQL.">
 <meta property="og:title" content="SSQL Quick Reference">
 <meta property="og:description" content="The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam (Sanskrit), on one page: every form beside its SQL, with a checked example that compiles to SQLite and PostgreSQL.">
@@ -53,12 +53,13 @@ header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-s
 </style>
 </head>
 <body>
-<header class="site"><a href="./">SSQL home and playground</a> • version 0.6.0 •
+<header class="site"><a href="./">SSQL home and playground</a> • version 0.6.1 •
 <a href="llms-full.txt">this page as Markdown</a></header>
 <div class="layout">
 <nav class="contents" aria-label="Contents"><ol>
 <li><a href="#how-a-statement-reads">How a statement reads</a></li>
 <li><a href="#writing-ssql">Writing SSQL</a></li>
+<li><a href="#names">Names</a></li>
 <li><a href="#basics">Basics</a></li>
 <li><a href="#filtering">Filtering</a></li>
 <li><a href="#aggregation">Aggregation</a></li>
@@ -84,6 +85,7 @@ header.site { padding: .75rem 2rem; border-bottom: 1px solid var(--rule); font-s
 <h1 id="ssql-quick-reference">SSQL Quick Reference</h1>
 <p>The whole of SSQL (संस्कृतम् SQL) on one page: every form, with its SQL counterpart and a complete example. SSQL is a relational query language whose every statement is a Samskrutam sentence; it compiles to SQL for SQLite and PostgreSQL.</p>
 <p>Every example below runs on the University Bookstore database (<code>examples/university_bookstore/SAMSQL/schema.सं</code>). The SQL under each example is what the compiler writes for SQLite. A check (<code>scripts/check_quick_reference.py</code>) compiles every example for both databases, runs it, and confirms that every form in the tables appears in an example.</p>
+<p>To translate a SQL example that uses stand-in names such as <code>col1</code> or <code>table_name</code>, first give it real names from the bookstore: see <a href="#names">Names</a>.</p>
 <ul>
 <li>Playground: <a href="https://performance.github.io/SSQL/">https://performance.github.io/SSQL/</a></li>
 <li>Constitution (the design principles): <a href="https://github.com/performance/SSQL/blob/research_preview/docs/reference/constitution.md">constitution.md</a></li>
@@ -190,6 +192,65 @@ FROM
     books t1
 WHERE
     ((t1.language = &#x27;Sanskrit&#x27; OR t1.language = &#x27;Hindi&#x27;) AND t1.price &lt; 20);</code></pre></div>
+</figure>
+<h2 id="names">Names</h2>
+<p>Every table and attribute is named by a Samskrutam noun for what it holds, declared once in <code>schema.सं</code> with its stem, gender and number. The rest of the sentence follows from that declaration:</p>
+<ul>
+<li>the case endings;</li>
+<li>the gender of <code>समः</code> / <code>समा</code> / <code>समम्</code>;</li>
+<li>the number of the verb.</li>
+</ul>
+<p>A table read from is plural, in the ablative: <code>पुस्तकेभ्यः</code>, "from the books".</p>
+<p>Every example on this page uses the University Bookstore's names (m. masculine, f. feminine, n. neuter):</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Table</th><th>Attributes</th></tr></thead>
+<tbody>
+<tr><td><code>पुस्तकानि</code> books (n.)</td><td><code>शीर्षकम्</code> title (n.), <code>मूल्यम्</code> price (n.), <code>भाषा</code> language (f.), <code>विधा</code> genre (f.), <code>प्रकाशनवर्षम्</code> publication_year (n.), <code>अङ्कः</code> isbn (m.), <code>लेखकसङ्ख्या</code> author_id (f.), <code>प्रकाशकसङ्ख्या</code> publisher_id (f.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>लेखकाः</code> authors (m.)</td><td><code>नाम</code> name (n.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>प्रकाशकाः</code> publishers (m.)</td><td><code>नाम</code> name (n.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>ग्राहकाः</code> customers (m.)</td><td><code>नाम</code> name (n.), <code>विद्युत्पत्रम्</code> email (n.), <code>सदस्यतास्तरः</code> membership_level (m.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>विक्रयणानि</code> sales (n.)</td><td><code>विक्रयणदिनाङ्कः</code> sale_date (m.), <code>सकलमूल्यम्</code> total_amount (n.), <code>ग्राहकसङ्ख्या</code> customer_id (f.), <code>आपणसङ्ख्या</code> store_id (f.), <code>विक्रयाधिकारिसङ्ख्या</code> sales_rep_id (f.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>विक्रयणवस्तूनि</code> sale_items (n.)</td><td><code>विक्रयणसङ्ख्या</code> sale_id (f.), <code>पुस्तकसङ्ख्या</code> book_id (f.), <code>परिमाणम्</code> quantity (n.), <code>विक्रयणसमयमूल्यम्</code> price_at_sale (n.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>आपणाः</code> stores (m.)</td><td><code>नाम</code> name (n.), <code>नगरम्</code> city (n.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>वस्तुसूच्यः</code> inventory (f.)</td><td><code>आपणसङ्ख्या</code> store_id (f.), <code>पुस्तकसङ्ख्या</code> book_id (f.), <code>भण्डारः</code> quantity (m.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>समीक्षाः</code> reviews (f.)</td><td><code>पुस्तकसङ्ख्या</code> book_id (f.), <code>ग्राहकसङ्ख्या</code> customer_id (f.), <code>मूल्याङ्कनम्</code> rating (n.), <code>टिप्पणी</code> comment (f.), <code>समीक्षादिनाङ्कः</code> review_date (m.), <code>सङ्ख्या</code> id (f.)</td></tr>
+<tr><td><code>विक्रयाधिकारिणः</code> sales_reps (m.)</td><td><code>नाम</code> name (n.), <code>विद्युत्पत्रम्</code> email (n.), <code>आपणसङ्ख्या</code> store_id (f.), <code>प्रबन्धकसङ्ख्या</code> manager_id (f.), <code>सङ्ख्या</code> id (f.)</td></tr>
+</tbody></table></div>
+<h3 id="translating-sql-that-uses-stand-in-names">Translating SQL that uses stand-in names</h3>
+<p>SQL tutorials and cheat sheets often use stand-in names such as <code>table_name</code>, <code>col1</code>, <code>col2</code> and <code>x</code>. SSQL has no stand-in names, because a name is a declared word with a gender and a number. To translate such an example:</p>
+<p>1. <strong>Give it a meaning.</strong> Choose a bookstore table and attributes that fit:</p>
+<ul>
+<li>text for <code>col1 = &#x27;value&#x27;</code>;</li>
+<li>a number for <code>SUM(col)</code>;</li>
+<li>a date for a date function;</li>
+<li>two tables that share an id for a join.</li>
+</ul>
+<p>2. <strong>Write the sentence</strong> with those names, using the forms on this page. 3. <strong>Compile it</strong> in the playground or with <code>ssql</code>.</p>
+<p>A new name is a Samskrutam word in Devanāgarī (the <a href="https://github.com/performance/SSQL/blob/research_preview/docs/reference/constitution.md">constitution</a>'s native script and native words):</p>
+<ul>
+<li>one word, its compound joined by sandhi;</li>
+<li>no hyphen, underscore or space;</li>
+<li>no borrowed word, transliteration or calque.</li>
+</ul>
+<p>A name holds no numerals. <code>स्तम्भः१</code> for <code>col1</code> is wrong, and so is any word with a digit in it. Write a number in a name as a word: <code>द्वितीयमूल्यम्</code>, the second price.</p>
+<p>The words for the parts of a database aren't names either: <code>पटलम्</code> (table), <code>स्तम्भः</code> (column), <code>पङ्क्तिः</code> (row). Name what the data is: <code>शीर्षकम्</code>, the title; <code>मूल्यम्</code>, the price.</p>
+<p>So <code>SELECT col1, col2 FROM table_name WHERE col1 = &#x27;value&#x27; ORDER BY col2 DESC LIMIT 10</code> becomes a question about books: the titles and prices of the ten dearest books in Sanskrit.</p>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    भाषा &quot;Sanskrit&quot; इत्यनया समा अस्ति इति नियमेन
+    मूल्यम् अवरोहः इति क्रमेण
+    १० इति मित्या
+    शीर्षकम् च मूल्यम् च
+आह्रियेताम् ।</code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code>SELECT
+    t1.title,
+    t1.price
+FROM
+    books t1
+WHERE
+    t1.language = &#x27;Sanskrit&#x27;
+ORDER BY t1.price DESC NULLS LAST
+LIMIT 10;</code></pre></div>
 </figure>
 <h2 id="basics">Basics</h2>
 <div class="table-wrap"><table>

@@ -130,6 +130,7 @@ const CASES: &[Case] = &[
     Case { name: "comment_double_dash_refused", ssql: "-- टिप्पणी\nपुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("a comment is `//`") },
     Case { name: "comment_block_refused", ssql: "/* टिप्पणी */ पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("a comment is `//`") },
     Case { name: "latin_digit_inside_a_word", ssql: "पुस्तकेभ्यः शीर्षकम् शीर्षक1 इति आख्या आह्रियताम् ।", expect: Rejects("contains a Latin digit") },
+    Case { name: "devanagari_numeral_inside_a_word", ssql: "पुस्तकेभ्यः शीर्षकम् शीर्षकः१ इति आख्या आह्रियताम् ।", expect: Rejects("a name holds no numerals") },
     Case { name: "denied_word_condition", ssql: "पुस्तकेभ्यः शर्तः आह्रियताम् ।", expect: Rejects("शर्त") },
     Case { name: "distinct_feminine", ssql: "पुस्तकेभ्यः विशिष्टायाः भाषायाः गणना आह्रियताम् ।", expect: Compiles("COUNT(DISTINCT t1.language)") },
     Case { name: "distinct_neuter", ssql: "पुस्तकेभ्यः विशिष्टस्य मूल्यस्य गणना आह्रियताम् ।", expect: Compiles("COUNT(DISTINCT t1.price)") },

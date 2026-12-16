@@ -11,6 +11,12 @@
 //!   (`५ इति मित्या`) without ordering them (`… इति क्रमेण`), so which rows
 //!   it keeps is up to the database and can change from run to run. A query
 //!   inside `विद्यते` is exempt: it asks only whether a row exists.
+//! - `LINT-006 (structure-word-name)`, a warning: a declared stem is a word
+//!   for a part of a database (`स्तम्भ` column, `पङ्क्ति` row, `पटल` or
+//!   `सारणी` table), alone or at the end of a compound. A name says what the
+//!   data holds (`शीर्षकम्`, `मूल्यम्`). These words have senses of their
+//!   own (a pillar, a line), so the compiler accepts them and this is only a
+//!   warning (internal issue 0019).
 //!
 //! LINT-001, LINT-002 and LINT-004 were retired in 0.5.2; their codes are
 //! not reused.
@@ -60,6 +66,7 @@ pub fn lint_ssql_file(path: &Path) -> Result<Vec<LintDiagnostic>> {
 pub fn lint_ssql_source(source: &str) -> Vec<LintDiagnostic> {
     let mut diags = spelling_notes(source);
     diags.extend(unordered_limits(source));
+    diags.extend(structure_word_names(source));
     diags.sort_by_key(|d| (d.line, d.span.map_or(0, |s| s.0)));
     diags
 }
@@ -190,6 +197,83 @@ fn limits_in_expression(expr: &crate::ast::Expression, in_exists: bool, out: &mu
     }
 }
 
+/// Words for the parts of a database, each with the sense it has otherwise.
+const STRUCTURE_WORDS: &[(&str, &str, &str)] = &[
+    ("स्तम्भ", "column", "a pillar"),
+    ("पङ्क्ति", "row", "a line or a row of things"),
+    ("पटल", "table", "a layer or a screen"),
+    ("सारणी", "table", "a channel or a list"),
+];
+
+/// The source's words with their byte offsets, leaving out comments and
+/// quoted text.
+fn words_with_offsets(source: &str) -> Vec<(usize, &str)> {
+    let mut words = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut in_text = false;
+    let mut chars = source.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if in_text {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '"' => in_text = false,
+                _ => {}
+            }
+            continue;
+        }
+        let ends_word = c.is_whitespace() || c == '"' || (c == '/' && chars.peek().is_some_and(|(_, n)| *n == '/'));
+        if ends_word {
+            if let Some(s) = start.take() {
+                words.push((s, &source[s..i]));
+            }
+            if c == '"' {
+                in_text = true;
+            } else if c == '/' {
+                // A comment runs to the end of the line.
+                for (_, n) in chars.by_ref() {
+                    if n == '\n' {
+                        break;
+                    }
+                }
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(s) = start {
+        words.push((s, &source[s..]));
+    }
+    words
+}
+
+/// LINT-006: a declared stem (`<stem> इति <gender>`) that is a word for a
+/// part of a database.
+fn structure_word_names(source: &str) -> Vec<LintDiagnostic> {
+    const GENDERS: [&str; 3] = ["पुंलिङ्गम्", "स्त्रीलिङ्गम्", "नपुंसकलिङ्गम्"];
+    let words = words_with_offsets(source);
+    words
+        .windows(3)
+        .filter(|w| w[1].1 == "इति" && GENDERS.contains(&w[2].1))
+        .filter_map(|w| {
+            let (start, stem) = w[0];
+            let (word, part, sense) = STRUCTURE_WORDS.iter().find(|(word, _, _)| stem.ends_with(word))?;
+            Some(LintDiagnostic {
+                code: "LINT-006",
+                line: source[..start].matches('\n').count() + 1,
+                message: format!(
+                    "the stem `{}` is `{}`, a word for a {} of a database: a name says what the data holds, such as `शीर्षकम्` or `मूल्यम्`. If `{}` means {} here, keep it.",
+                    stem, word, part, word, sense
+                ),
+                suggestion: "<a noun for what the data holds>".to_string(),
+                severity: LintSeverity::Warning,
+                span: Some((start, start + stem.len())),
+            })
+        })
+        .collect()
+}
+
 /// LINT-003: words in a spelling other than the standard one (a note).
 fn spelling_notes(source: &str) -> Vec<LintDiagnostic> {
     crate::lexicon::nonstandard_spellings(source)
@@ -253,6 +337,32 @@ mod tests {
     fn a_limit_inside_vidyate_is_exempt() {
         // `विद्यते` asks only whether a row exists.
         assert!(unordered("पुस्तकेभ्यः यत् लेखकेभ्यः १ इति मित्या नाम आह्रियताम् इति विद्यते इति नियमेन शीर्षकम् आह्रियताम् ।").is_empty());
+    }
+
+    fn structure_words(src: &str) -> Vec<&str> {
+        lint_ssql_source(src)
+            .into_iter()
+            .filter(|d| d.code == "LINT-006")
+            .map(|d| {
+                assert_eq!(d.severity, LintSeverity::Warning);
+                let (a, b) = d.span.unwrap();
+                &src[a..b]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_stem_that_names_a_part_of_the_database_is_a_warning() {
+        let schema = "विवरणानि इति पटलम् \"t\" इति आख्या विवरण इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत्र\n    स्तम्भः इति वाक्यम् \"c\" इति आख्या स्तम्भ इति पुंलिङ्गम् एकवचनम् च\n    मूल्यपङ्क्तिः इति वाक्यम् \"r\" इति आख्या मूल्यपङ्क्ति इति स्त्रीलिङ्गम् एकवचनम् च\n    मूल्यम् इति वास्तविकः \"p\" इति आख्या मूल्य इति नपुंसकलिङ्गम् एकवचनम् च\n  इति पटलम् ।";
+        assert_eq!(structure_words(schema), ["स्तम्भ", "मूल्यपङ्क्ति"]);
+        let named = "स्तम्भाः इति आख्या स्तम्भ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।";
+        assert_eq!(structure_words(named), ["स्तम्भ"]);
+    }
+
+    #[test]
+    fn a_structure_word_in_text_or_a_comment_is_not_a_stem() {
+        let src = "// स्तम्भ इति पुंलिङ्गम्\nपुस्तकेभ्यः शीर्षकम् \"स्तम्भ इति पुंलिङ्गम्\" इति आख्या शीर्षकम् आह्रियताम् ।";
+        assert!(structure_words(src).is_empty());
     }
 
     #[test]

@@ -53,7 +53,7 @@ At the call site the arguments are supplied with `प्रदाय` ("having s
   SELECT title, price FROM books WHERE price > 25 ORDER BY price DESC LIMIT 10;
   ```
 - **Canonical Formatter (`--fmt`):** Formats `.सं` files in place with canonical DDL, UDF, and DQL indentation (`ssql_compiler --fmt query.सं`).
-- **Style Linter (`--lint`):** Notes, without failing, each word written with an anusvāra where the standard spelling has `म्` or a class nasal (`LINT-003`). The compiler reads both spellings the same. It warns when a query keeps a number of rows (`५ इति मित्या`) without ordering them (`LINT-005`), since the database may then keep different rows on each run. ASCII numerals, parentheses and a missing daṇḍa `।` are compile errors, which the compiler reports with their place.
+- **Style Linter (`--lint`):** Notes, without failing, each word written with an anusvāra where the standard spelling has `म्` or a class nasal (`LINT-003`). The compiler reads both spellings the same. It warns when a query keeps a number of rows (`५ इति मित्या`) without ordering them (`LINT-005`), since the database may then keep different rows on each run. It also warns when a declared stem is a word for a part of a database, such as the word for a column or `पङ्क्ति` (row), alone or at the end of a compound (`LINT-006`): a name says what the data holds. These words have senses of their own (a pillar, a line), so the warning can be ignored when that's the sense meant. ASCII numerals, parentheses and a missing daṇḍa `।` are compile errors, which the compiler reports with their place.
 
 ## Next Steps
 

@@ -327,6 +327,14 @@ fn tokenize_visible(source: &str) -> Result<Vec<LexerToken>> {
                     text, start_pos
                 );
             }
+            // A name holds no numerals in any script (0019): `मूल्यम्१` is a
+            // stand-in for `col1`, and a number in a name is a word.
+            if text.chars().any(|c| ('०'..='९').contains(&c)) {
+                anyhow::bail!(
+                    "`{}` at byte offset {} contains a numeral; a name holds no numerals: write the number as a word, as in `द्वितीयमूल्यम्`",
+                    text, start_pos
+                );
+            }
             // The spelling gate (lexicon.rs): no chandrabindu, nukta or `_`,
             // no denied word. The nasals are already in the standard
             // spelling (`prepare_source`). String literals are data and are
@@ -669,6 +677,15 @@ mod tests {
     fn ascii_digit_inside_a_word_is_rejected() {
         let err = tokenize("पुस्तकेभ्यः मूल्य1 आह्रियताम् ।").unwrap_err().to_string();
         assert!(err.contains("मूल्य1") && err.contains("Latin digit"), "{}", err);
+    }
+
+    #[test]
+    fn devanagari_numeral_inside_a_word_is_rejected() {
+        for word in ["मूल्यम्१", "मूल्य२म्"] {
+            let src = format!("पुस्तकेभ्यः {} आह्रियताम् ।", word);
+            let err = tokenize(&src).unwrap_err().to_string();
+            assert!(err.contains(word) && err.contains("a name holds no numerals"), "{}", err);
+        }
     }
 
     #[test]

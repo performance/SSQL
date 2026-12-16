@@ -3,6 +3,34 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.6.1 (2026-12-15)
+
+Every source that compiled with 0.6.0 compiles the same way.
+
+### Added
+
+- **A lint for names that are words for the parts of a database.** A
+  declared stem that is `स्तम्भ` (column), `पङ्क्ति` (row), `पटल` or
+  `सारणी` (table), alone or ending a compound, gets a warning (LINT-006):
+  a name says what the data holds, such as `शीर्षकम्` or `मूल्यम्`. Each of
+  these words has a sense of its own (a pillar, a line, a layer, a
+  channel), and where that sense is meant the name stays. The warning shows
+  with `--lint`, in the editor and in the playground.
+- **The quick reference has a Names section**: the University Bookstore's
+  tables and attributes with their genders, and how to translate a SQL
+  example that uses stand-in names such as `col1`. `llms.txt` gives the same
+  guidance to AI assistants, with the constitution's rules for a new name.
+
+### Changed
+
+- **A Devanāgarī numeral inside a name gets a message that says why.** A
+  name such as `मूल्यम्२` was already refused, with a message that asked to
+  declare it. It now reads: "contains a numeral; a name holds no numerals:
+  write the number as a word, as in `द्वितीयमूल्यम्`", as a Latin digit
+  already did.
+- In the examples, the scratch table of `50_drop_table.सं` is
+  `अस्थायिपुस्तकानि`, temporary books.
+
 ## 0.6.0 (2026-12-15)
 
 A source written for 0.5.3 may need the changes listed under
