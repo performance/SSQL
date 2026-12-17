@@ -234,6 +234,15 @@ impl SqlDialectAdaptor for SQLiteAdaptor {
                 _ => {}
             }
         }
+        // `लब्धम्` is the exact quotient (internal issue 0029): SQLite divides
+        // two whole numbers to a whole number, so the dividend is read as real.
+        if matches!(op, crate::ast::BinaryOperator::Divide) {
+            // A quotient's quotient is real already: `price / 2 / 3`.
+            if left.starts_with("CAST(") && left.contains(" AS REAL) / ") {
+                return format!("{} / {}", left, right);
+            }
+            return format!("CAST({} AS REAL) / {}", left, right);
+        }
         let op_str = match op {
             crate::ast::BinaryOperator::Equal => "=",
             crate::ast::BinaryOperator::NotEqual => "<>",

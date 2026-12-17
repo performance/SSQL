@@ -3,6 +3,117 @@
 Each release lists what a user may have to change first. The rules for
 version numbers are in [RELEASING.md](RELEASING.md).
 
+## 0.7.0 (2026-12-17)
+
+A source written for 0.6.1 may need the changes listed under **Breaking**.
+Each was a query that compiled and then gave wrong rows, or no rows, or
+failed only when the database ran it. Each refused form gets a message that
+names the fix.
+
+### Breaking
+
+- **Values of one kind meet.** A comparison, arithmetic, a value written to
+  a column and the columns a set operation combines take values of one
+  kind: numbers, text, dates, or true and false. SQLite compared text with a
+  number silently and kept every row; PostgreSQL refused the SQL when it ran.
+
+  ```
+  पुस्तकेभ्यः भाषा २० इत्यस्याः अधिका अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।
+  ```
+
+  now stops with "`भाषा` is text and `२०` is a number: a comparison is
+  between values of one kind". Compare an attribute with a value of its own
+  kind.
+- **A date constant is written year-month-day.** `"15-06-2023"` compiled and
+  was compared as text. It now stops, and the message gives the same date as
+  `"2023-06-15"`.
+- **A range names its smaller bound first.** `मूल्यम् ३० च १० च इत्यनयोः मध्ये`
+  holds no value and matched no row. Write `मूल्यम् १० च ३० च इत्यनयोः मध्ये`.
+- **A pattern is matched with `सदृश-`.** `शीर्षकम् "The%" इत्यनेन समम्`
+  compared the title with the text `The%` and matched nothing. Write
+  `शीर्षकम् "The%" इत्यनेन सदृशम्`. Text holding `%` compared with `सम-` now
+  stops.
+- **A left, right or full join keeps its unmatched rows.** A rule (`… इति
+  नियमेन`) that tests an attribute of the optional side keeps only matched
+  rows, which undid the outer join. Test it inside the join's rule:
+
+  ```
+  पुस्तकेभ्यः
+      समीक्षाभिः सह समीक्षायाः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति च समीक्षायाः मूल्याङ्कनम् ४ इत्यस्मात् न्यूनम् नास्ति च इति वाममेलनेन
+      पुस्तकस्य शीर्षकम् च समीक्षायाः मूल्याङ्कनम् च
+  आह्रियेताम् ।
+  ```
+
+  An emptiness test (`रिक्त-`) in the rule is kept as before.
+- **A subquery names the enclosing query's row with its genitive.** Inside
+  `यत् … इति`, an attribute named alone is the subquery's own. One that only
+  the enclosing query's table has was silently the enclosing row's, so a
+  slip read the wrong attribute (25 books where 3 were meant). It now stops:
+
+  ```
+  पुस्तकेभ्यः
+      लेखकसङ्ख्या यत् लेखकेभ्यः नाम "K%" इत्यनेन सदृशम् अस्ति इति नियमेन लेखकसङ्ख्या आह्रियताम् इति इत्यासु अस्ति इति नियमेन
+      शीर्षकम्
+  आह्रियताम् ।
+  ```
+
+  says "`लेखकसङ्ख्या` is a column of `पुस्तक`, which the enclosing query
+  reads; this subquery reads `लेखक`". Name the enclosing row as
+  `पुस्तकस्य लेखकसङ्ख्या`, or the attribute of the subquery's own table that
+  was meant (here `सङ्ख्या`). When the subquery reads the same table as the
+  enclosing query, the genitive could name either row, so it stops too:
+  name the enclosing rows as a named query and use that name's genitive.
+- **An aggregate over a join counts each source row once.** A join whose rule pairs
+  the source's key with an attribute of the joined table (each sale with its
+  items) gives each source row once for every joined row. A sum, average or
+  count of the source's own attributes counted them again (3939.66 where
+  1969.83 was the total). It now stops; take the aggregate from the source
+  alone, or join a named query that gives one row for each source row. A
+  join to a lookup table, the joined table's attributes, `लघुतमम्`,
+  `महत्तमम्` and a distinct count are unaffected.
+- **A join rule pairs an attribute with the key of the table it names.**
+  `पुस्तकस्य प्रकाशकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा` paired each book with
+  the author whose number is its publisher's. An attribute whose stem begins
+  with another table's stem (`प्रकाशक-`), or that is declared tied to another
+  table (`… बद्धा`), compared with a table's key now stops.
+- **`लब्धम्` is the exact quotient.** `परिमाणम् २ विभज्य लब्धम्` on a
+  whole-number attribute gave the whole part (3 for 7 / 2); it now gives
+  3.5. The SQL is `CAST(t1.quantity AS REAL) / 2` on SQLite and
+  `CAST(t1.quantity AS DOUBLE PRECISION) / NULLIF(2, 0)` on PostgreSQL. For
+  the whole quotient, write `परिमाणस्य २ इत्यनेन पूर्णलब्धिः`.
+
+### Fixed
+
+- **A subquery reads the table it names.** In a query that reads a named
+  query made from a table, a subquery that read that table read the named
+  query instead: `… यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति …` compiled
+  to `(SELECT AVG(t3.price) FROM सस्त t3)`, the average over the named
+  query's rows. It now reads `books`.
+- A subquery may name a row of an enclosing named query with its genitive;
+  it was refused as "not joined".
+- The SQL importer writes a division of two whole numbers as `पूर्णलब्धिः`,
+  so the imported query keeps its meaning.
+
+### Changed
+
+- **A disagreeing adjective names the columns it agrees with.** The slip
+  may be the column: "… write `न्यूनम्`. If another
+  column was meant, this one agrees with `न्यूनः`: `वस्तुसूच्याः भण्डारः`".
+- **Refused slips are named where they were made.** Each of these got a
+  message about another word:
+  - two list items with no `च` between them (`मूल्यम् भाषा च`) now say so and
+    give `मूल्यम् च भाषा च`;
+  - a join with no rule (`लेखकैः सह` with no `… इति मेलनेन`) gives the
+    join's form;
+  - two tables in the ablative (`पुस्तकेभ्यः लेखकेभ्यः`) suggest joining the
+    second with `लेखकैः सह … इति मेलनेन`;
+  - an empty value compared with a pronoun (`रिक्ता इत्यनया समा`) gives
+    `… रिक्ता अस्ति`;
+  - a parse with several errors reports the first one, its cause.
+- The quick reference says how NOT IN treats an empty value (as SQL does:
+  no row is kept), how a subquery names the enclosing row, and how a join
+  can repeat rows.
+
 ## 0.6.1 (2026-12-15)
 
 Every source that compiled with 0.6.0 compiles the same way.

@@ -158,11 +158,20 @@ impl<'a> AstTransformer<'a> {
 
     fn transform_dql(&mut self, dql: &mut DqlStatement) -> Result<()> {
         // 1. Transform Tables FIRST to get strict SQL Names (e.g. cte_reviews_agg)
-        self.transform_identifier(&mut dql.source.table)?;
-        
-        for join in &mut dql.joins {
-            self.transform_identifier(&mut join.table)?;
-        }
+        // A table the query reads is the one it names. The rewrite of a
+        // table to a named query made from it is for qualifiers only: under
+        // the enclosing query's scope, a subquery's `पुस्तकेभ्यः` became that
+        // query's named query, and the subquery read the wrong rows.
+        self.active_scopes.push(Vec::new());
+        let tables = (|| -> Result<()> {
+            self.transform_identifier(&mut dql.source.table)?;
+            for join in &mut dql.joins {
+                self.transform_identifier(&mut join.table)?;
+            }
+            Ok(())
+        })();
+        self.active_scopes.pop();
+        tables?;
 
         // 2. Build Scope using Transformed Names
         let mut scope_tables = Vec::new();
@@ -589,7 +598,10 @@ impl<'a> AstTransformer<'a> {
                     }
 
                     // Validation handles scope checking if Schema Table
-                    if resolved.is_some() && self.schema.resolve_table(ctx).is_some() {
+                    // An enclosing query's table is in reach too: a subquery
+                    // names the enclosing row with its genitive.
+                    let in_enclosing = self.active_scopes.iter().rev().skip(1).any(|s| s.iter().any(|t| t == ctx));
+                    if resolved.is_some() && !in_enclosing && self.schema.resolve_table(ctx).is_some() {
                         if let Some(current_scope) = self.active_scopes.last() {
                             if !current_scope.contains(&ctx.to_string()) {
                                 // Check for Ancestry Validity (Using Sanskrit names)

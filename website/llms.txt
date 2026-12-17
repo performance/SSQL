@@ -5,7 +5,7 @@
 > meaning: the table is in the ablative ("from the books"), the filter in the
 > instrumental ("by the rule that …"), and the verb agrees in number with
 > what is fetched. The compiler checks that grammar and writes SQL for SQLite
-> and PostgreSQL. Version 0.6.1.
+> and PostgreSQL. Version 0.7.0.
 
 Start with the quick reference: every form of the language beside its SQL
 counterpart, with a complete example for each, all compiled and run on one

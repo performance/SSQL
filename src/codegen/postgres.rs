@@ -253,9 +253,14 @@ impl SqlDialectAdaptor for PostgresAdaptor {
                 _ => {}
             }
         }
-        // Division by zero is NULL, as on SQLite, not an error.
+        // `लब्धम्` is the exact quotient (internal issue 0029): 3 / 2 is 1.5,
+        // as on SQLite; `पूर्णलब्धिः` is the whole one. Division by zero is
+        // NULL, as on SQLite, and no error.
         if matches!(op, crate::ast::BinaryOperator::Divide) {
-            return format!("{} / NULLIF({}, 0)", left, right);
+            if left.starts_with("CAST(") && left.contains(" AS DOUBLE PRECISION) / NULLIF(") {
+                return format!("{} / NULLIF({}, 0)", left, right);
+            }
+            return format!("CAST({} AS DOUBLE PRECISION) / NULLIF({}, 0)", left, right);
         }
         // A backslash is an ordinary character in the pattern, as in
         // SQLite's LIKE; PostgreSQL's escapes the next character.

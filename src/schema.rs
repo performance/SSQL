@@ -139,6 +139,9 @@ pub struct Schema {
     /// Required (`अनिवार्य`) and key columns, as (table stem, SQL name):
     /// they cannot be emptied.
     pub required_columns: std::collections::HashSet<(String, String)>,
+    /// Declared references (`ग्राहकेषु बद्धा …`), as (table stem, SQL name)
+    /// to the stem of the table referred to.
+    pub references: HashMap<(String, String), String>,
 }
 
 impl Schema {
@@ -384,6 +387,11 @@ impl Schema {
                 for constraint in &column.constraints {
                     let crate::ast::Constraint::ForeignKey(target) = constraint else { continue };
                     let Some(table) = self.tables.values().find(|t| t.form_map.contains_key(&target.text)) else { continue };
+                    if let Some(owner) = self.tables.values().find(|t| t.fields.contains_key(&column.pratipadika) && t.pratipadika == create.name.pratipadika) {
+                        if let Some(c) = owner.fields.get(&column.pratipadika) {
+                            self.references.insert((owner.pratipadika.clone(), c.sql_name.clone()), table.pratipadika.clone());
+                        }
+                    }
                     let locative = morphology
                         .decline_with_gender(&table.pratipadika, table.gender, Vachana::Bahu)
                         .ok()

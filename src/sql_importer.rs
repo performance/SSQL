@@ -89,6 +89,7 @@ pub fn import_sql_to_ssql(sql_source: &str, base_schema: &Schema) -> Result<Stri
         udf_genders: base_schema.udf_genders.clone(),
         derived_tables: base_schema.derived_tables.clone(),
         required_columns: base_schema.required_columns.clone(),
+        references: base_schema.references.clone(),
     };
     let mut morphology = MorphologyEngine::new()?;
 
@@ -531,6 +532,7 @@ fn transpile_create_table(
         udf_genders: active_schema.udf_genders.clone(),
         derived_tables: active_schema.derived_tables.clone(),
         required_columns: active_schema.required_columns.clone(),
+        references: active_schema.references.clone(),
     };
     if temp_compiler.load_schema_from_ssql_string(&ddl_ssql).is_ok() {
         active_schema.tables = temp_compiler.schema.tables;
@@ -1206,6 +1208,27 @@ fn arithmetic_in(
             Ok(format!("{} {} विशोध्य {}", minuend, list, noun))
         }
         _ => {
+            // SQL divides two whole numbers to a whole number; SSQL's `लब्धम्`
+            // is the exact quotient and `पूर्णलब्धिः` the whole one (internal
+            // issue 0029). The whole quotient is written here as a value with
+            // a constant divisor; elsewhere the import stops, naming it.
+            let steps = chain('/');
+            let whole_step = (1..steps.len()).any(|i| {
+                let dividend_whole = if i == 1 { is_whole(steps[0], scope) } else { false };
+                dividend_whole && is_whole(steps[i], scope)
+            });
+            if whole_step {
+                let divisor = strip_outer_parens(steps[1]);
+                if steps.len() == 2 && case == Vibhakti::Prathama && divisor.chars().all(|c| c.is_ascii_digit()) {
+                    let dividend = operand_in(steps[0], Vibhakti::Shashthi, scope, morphology)?;
+                    let n = transpile_value_expr(divisor, scope, morphology)?;
+                    return Ok(format!("{} {} इत्यनेन पूर्णलब्धिः", dividend, n));
+                }
+                anyhow::bail!(
+                    "`{}` divides two whole numbers, which SQL does to a whole number: SSQL writes that as `पूर्णलब्धिः`, which this importer writes as a value with a constant divisor, as `प्रकाशनवर्षस्य २ इत्यनेन पूर्णलब्धिः`",
+                    expr.trim()
+                );
+            }
             // The quotient is `लब्धम्` as a value or accusative, `लब्धात्` as
             // a minuend, whose dividend may not itself be a subtraction.
             let last_noun = match case {
@@ -1227,6 +1250,22 @@ fn arithmetic_in(
             }
             Ok(out)
         }
+    }
+}
+
+/// Whether SQL reads this operand as a whole number: an integer column, an
+/// integer constant, or whole numbers added, taken away, multiplied or divided.
+fn is_whole(expr: &str, scope: &QueryScope) -> bool {
+    let inner = strip_outer_parens(expr).trim();
+    if let Some((_, col, _)) = scope.resolve_col(inner) {
+        return col.sql_type.to_ascii_lowercase().contains("int");
+    }
+    if !inner.is_empty() && inner.trim_start_matches('-').chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    match split_arithmetic(inner) {
+        Some((l, _, r)) => is_whole(l, scope) && is_whole(r, scope),
+        None => false,
     }
 }
 

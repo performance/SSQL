@@ -196,6 +196,58 @@ pub struct Form {
     pub vibhakti: Vibhakti,
 }
 
+/// The kind of value an attribute, constant or expression holds, from the
+/// declared types (internal issue 0020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueKind {
+    Number,
+    Text,
+    Date,
+    Boolean,
+}
+
+impl ValueKind {
+    /// The kind of a declared SQL type, as the schema records it.
+    pub fn of_sql_type(sql_type: &str) -> Option<ValueKind> {
+        let t = sql_type.to_ascii_lowercase();
+        if t.contains("int") || t.contains("numeric") || t.contains("decimal") || t.contains("real") || t.contains("float") || t.contains("double") {
+            Some(ValueKind::Number)
+        } else if t.contains("date") || t.contains("time") {
+            Some(ValueKind::Date)
+        } else if t.contains("bool") {
+            Some(ValueKind::Boolean)
+        } else if t.contains("text") || t.contains("char") {
+            Some(ValueKind::Text)
+        } else {
+            None
+        }
+    }
+
+    pub fn described(self) -> &'static str {
+        match self {
+            ValueKind::Number => "a number",
+            ValueKind::Text => "text",
+            ValueKind::Date => "a date",
+            ValueKind::Boolean => "true or false",
+        }
+    }
+}
+
+/// Where two values of different kinds meet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KindMeeting {
+    /// A comparison or a range: `… इत्यस्मात् अधिकम्`, `… मध्ये`.
+    Compare,
+    /// A pattern match, `सदृश-`, which reads text.
+    Pattern,
+    /// Arithmetic, which is of numbers.
+    Arithmetic,
+    /// A value written to an attribute by an insert or an update.
+    Assign,
+    /// The same column of the queries a set operation combines.
+    Combine(usize),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Diagnostic {
     /// A table or named query (a collection of rows) read in the singular or
@@ -251,6 +303,9 @@ pub enum Diagnostic {
         gender: Linga,
         vachana: Vachana,
         expected: Option<String>,
+        /// The columns of the statement's tables that agree with the
+        /// adjective as written: the slip may be the column (0024).
+        agreeing: Vec<String>,
         location: Option<Location>,
     },
     /// `ऋणात्मक-` in another case or gender than its column.
@@ -302,6 +357,24 @@ pub enum Diagnostic {
         /// The tables the statement reads.
         reads: Vec<String>,
         owner: String,
+        location: Option<Location>,
+    },
+    /// A subquery names an attribute of the enclosing query's row without
+    /// that table's genitive (internal issue 0021, rule A+).
+    OuterRowNotNamed {
+        word: String,
+        owner: String,
+        /// The tables the subquery reads.
+        reads: Vec<String>,
+        /// `पुस्तकस्य लेखकसङ्ख्या`
+        qualified: Option<String>,
+        location: Option<Location>,
+    },
+    /// A table's genitive inside a subquery that reads the same table as
+    /// the enclosing query: two rows it could name (0021).
+    OuterRowTwoReadings {
+        qualifier: String,
+        table: String,
         location: Option<Location>,
     },
     /// A column qualified by a table it is not a column of.
@@ -404,6 +477,59 @@ pub enum Diagnostic {
         this: usize,
         location: Option<Location>,
     },
+    /// Two values of different kinds compared, computed, matched, written or
+    /// combined (internal issue 0020).
+    ValueKinds {
+        first: String,
+        first_kind: ValueKind,
+        second: String,
+        second_kind: ValueKind,
+        meeting: KindMeeting,
+        location: Option<Location>,
+    },
+    /// A range whose first bound is larger than its second (0027).
+    RangeReversed {
+        low: String,
+        high: String,
+        location: Option<Location>,
+    },
+    /// A constant holding `%` compared with `सम-`, where a pattern was
+    /// meant (0028).
+    PatternWithEquals {
+        text: String,
+        location: Option<Location>,
+    },
+    /// A rule's test on an attribute of the optional side of an outer join,
+    /// which keeps only the matched rows (0025).
+    OuterJoinUndone {
+        attribute: String,
+        join_word: String,
+        location: Option<Location>,
+    },
+    /// An aggregate of the source's attribute over a join that gives each
+    /// source row once per joined row (0026).
+    FanOutAggregate {
+        aggregate: String,
+        source: String,
+        joined: String,
+        location: Option<Location>,
+    },
+    /// A join rule pairing a table's key with an attribute that names
+    /// another table (0032).
+    JoinKeyOfOtherTable {
+        attribute: String,
+        names: String,
+        key: String,
+        key_table: String,
+        location: Option<Location>,
+    },
+    /// A date constant written in another form than year-month-day (0030).
+    DateConstantForm {
+        text: String,
+        /// The same date as year-month-day, when the form is day-month-year.
+        instead: Option<String>,
+        location: Option<Location>,
+    },
     /// A column of a set operation in another gender than the first query's.
     SetOperationGender {
         position: usize,
@@ -494,6 +620,8 @@ impl Diagnostic {
         match self {
             Diagnostic::UnknownColumn { .. }
             | Diagnostic::ColumnNotInScope { .. }
+            | Diagnostic::OuterRowNotNamed { .. }
+            | Diagnostic::OuterRowTwoReadings { .. }
             | Diagnostic::ColumnOfOtherTable { .. }
             | Diagnostic::AmbiguousColumn { .. }
             | Diagnostic::UnknownTable { .. }
@@ -552,6 +680,13 @@ impl Diagnostic {
             Diagnostic::QualifierNotGenitive { .. } => "E0124",
             Diagnostic::SetOperationArity { .. } => "E0141",
             Diagnostic::SetOperationGender { .. } => "E0142",
+            Diagnostic::ValueKinds { .. } => "E0151",
+            Diagnostic::DateConstantForm { .. } => "E0152",
+            Diagnostic::RangeReversed { .. } => "E0153",
+            Diagnostic::PatternWithEquals { .. } => "E0154",
+            Diagnostic::OuterJoinUndone { .. } => "E0155",
+            Diagnostic::FanOutAggregate { .. } => "E0156",
+            Diagnostic::JoinKeyOfOtherTable { .. } => "E0157",
             Diagnostic::TableNotDeclared { .. } => "E0212",
             Diagnostic::ReservedResultName { .. } => "E0213",
             Diagnostic::SeveralPrimaryKeys { .. } => "E0402",
@@ -571,6 +706,8 @@ impl Diagnostic {
             Diagnostic::TooFewArguments { .. } => "E0131",
             Diagnostic::MissingNamedArgument { .. } => "E0132",
             Diagnostic::UnknownColumn { .. } => "E0201",
+            Diagnostic::OuterRowNotNamed { .. } => "E0206",
+            Diagnostic::OuterRowTwoReadings { .. } => "E0207",
             Diagnostic::ColumnNotInScope { .. } => "E0202",
             Diagnostic::ColumnOfOtherTable { .. } => "E0203",
             Diagnostic::AmbiguousColumn { .. } => "E0204",
@@ -618,6 +755,15 @@ impl Diagnostic {
             | Diagnostic::ParameterVerb { location, .. }
             | Diagnostic::SetOperationArity { location, .. }
             | Diagnostic::SetOperationGender { location, .. }
+            | Diagnostic::OuterRowNotNamed { location, .. }
+            | Diagnostic::OuterRowTwoReadings { location, .. }
+            | Diagnostic::ValueKinds { location, .. }
+            | Diagnostic::DateConstantForm { location, .. }
+            | Diagnostic::RangeReversed { location, .. }
+            | Diagnostic::PatternWithEquals { location, .. }
+            | Diagnostic::OuterJoinUndone { location, .. }
+            | Diagnostic::FanOutAggregate { location, .. }
+            | Diagnostic::JoinKeyOfOtherTable { location, .. }
             | Diagnostic::TableNotDeclared { location, .. }
             | Diagnostic::ReservedResultName { location, .. }
             | Diagnostic::SeveralPrimaryKeys { location, .. }
@@ -700,10 +846,20 @@ impl fmt::Display for Diagnostic {
                 if *feminine { "feminine [स्त्रीलिङ्गम्]" } else { "masculine or neuter [पुंलिङ्गम् / नपुंसकलिङ्गम्]" },
                 expected
             ),
-            Diagnostic::AdjectiveAgreement { adjective, gender, vachana, expected, location } => {
+            Diagnostic::AdjectiveAgreement { adjective, gender, vachana, expected, agreeing, location } => {
                 write!(f, "`{}`{} must agree with the column, which is {}", adjective, at(location), gender_number_label(*gender, *vachana))?;
                 if let Some(e) = expected {
                     write!(f, ": write `{}`", e)?;
+                }
+                if !agreeing.is_empty() {
+                    let names: Vec<String> = agreeing.iter().map(|c| format!("`{}`", c)).collect();
+                    write!(
+                        f,
+                        ". If another column was meant, {} with `{}`: {}",
+                        if names.len() == 1 { "this one agrees" } else { "these agree" },
+                        adjective,
+                        names.join(", ")
+                    )?;
                 }
                 Ok(())
             }
@@ -771,6 +927,22 @@ impl fmt::Display for Diagnostic {
                 f,
                 "`{}`{} is a column of `{}`, which this statement does not read (it reads {})",
                 word, at(location), owner, quoted(reads)
+            ),
+            Diagnostic::OuterRowNotNamed { word, owner, reads, qualified, location } => {
+                write!(
+                    f,
+                    "`{}`{} is a column of `{}`, which the enclosing query reads; this subquery reads {}. A subquery names the enclosing query's row with its genitive",
+                    word, at(location), owner, quoted(reads)
+                )?;
+                match qualified {
+                    Some(q) => write!(f, ": `{}`", q),
+                    None => Ok(()),
+                }
+            }
+            Diagnostic::OuterRowTwoReadings { qualifier, table, location } => write!(
+                f,
+                "`{}`{} could name a row of `{}` in this subquery or in the enclosing query, since both read `{}`: name the enclosing query's rows as a named query (`… इति आख्या`) and qualify with that name's genitive",
+                qualifier, at(location), table, table
             ),
             Diagnostic::ColumnOfOtherTable { word, table, owner, location } => write!(
                 f,
@@ -862,6 +1034,65 @@ impl fmt::Display for Diagnostic {
                 at(location),
                 format!("{} [{}]", gender_name(*first), gender_term(*first)),
                 format!("{} [{}]", gender_name(*this), gender_term(*this))
+            ),
+            Diagnostic::ValueKinds { first, first_kind, second, second_kind, meeting, location } => match meeting {
+                KindMeeting::Compare => write!(
+                    f,
+                    "`{}`{} is {} and `{}` is {}: a comparison is between values of one kind",
+                    first, at(location), first_kind.described(), second, second_kind.described()
+                ),
+                KindMeeting::Pattern => write!(
+                    f,
+                    "`{}`{} is {}: `सदृश-` matches a pattern in text",
+                    first, at(location), first_kind.described()
+                ),
+                KindMeeting::Arithmetic => write!(
+                    f,
+                    "`{}`{} is {}: arithmetic is of numbers",
+                    first, at(location), first_kind.described()
+                ),
+                KindMeeting::Assign => write!(
+                    f,
+                    "`{}`{} holds {} and `{}` is {}: the value written to a column is of the column's kind",
+                    first, at(location), first_kind.described(), second, second_kind.described()
+                ),
+                KindMeeting::Combine(position) => write!(
+                    f,
+                    "column {} of the queries a set operation combines{} is {} in the first and {} in this one: a combined column holds one kind of value",
+                    position, at(location), first_kind.described(), second_kind.described()
+                ),
+            },
+            Diagnostic::DateConstantForm { text, instead, location } => {
+                write!(f, "`\"{}\"`{} stands for a date, and a date is written year-month-day", text, at(location))?;
+                match instead {
+                    Some(iso) => write!(f, ": `\"{}\"`", iso),
+                    None => write!(f, ", as `\"2023-06-15\"`"),
+                }
+            }
+            Diagnostic::RangeReversed { low, high, location } => write!(
+                f,
+                "the range from `{}` to `{}`{} runs from the larger bound to the smaller, so it holds no value: a range names its smaller bound first, `{} च {} च इत्यनयोः मध्ये`",
+                low, high, at(location), high, low
+            ),
+            Diagnostic::PatternWithEquals { text, location } => write!(
+                f,
+                "`\"{}\"`{} holds `%`, which stands for any text in a pattern, and `सम-` compares whole values: a pattern is matched with `सदृश-`, as `… \"{}\" इत्यनेन सदृशम् अस्ति`",
+                text, at(location), text
+            ),
+            Diagnostic::OuterJoinUndone { attribute, join_word, location } => write!(
+                f,
+                "the rule tests `{}`{}, which a row left unmatched by the `{}` lacks, so the rule keeps only matched rows: test it inside the join's rule (`… च … च इति {}`) to keep every row, or join with `मेलनेन`",
+                attribute, at(location), join_word, join_word
+            ),
+            Diagnostic::FanOutAggregate { aggregate, source, joined, location } => write!(
+                f,
+                "`{}`{} counts each row of `{}` once for every row of `{}` joined to it, since the join pairs the key of `{}` with `{}`: take it from `{}` without the join, or join a named query that gives one row for each row of `{}`",
+                aggregate, at(location), source, joined, source, joined, source, source
+            ),
+            Diagnostic::JoinKeyOfOtherTable { attribute, names, key, key_table, location } => write!(
+                f,
+                "`{}`{} names a `{}`, and is compared with `{}`, the key of `{}`: a join rule pairs an attribute with the key of the table it names",
+                attribute, at(location), names, key, key_table
             ),
             Diagnostic::TableNotDeclared { word, near, tables, location } => {
                 write!(f, "`{}`{} is no declared table", word, at(location))?;

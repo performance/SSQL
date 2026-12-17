@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
-<title>SSQL Quick Reference • संस्कृतम् SQL 0.6.1</title>
+<title>SSQL Quick Reference • संस्कृतम् SQL 0.7.0</title>
 <meta name="description" content="The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam (Sanskrit), on one page: every form beside its SQL, with a checked example that compiles to SQLite and PostgreSQL.">
 <meta property="og:title" content="SSQL Quick Reference">
 <meta property="og:description" content="The whole of SSQL (संस्कृतम् SQL), the SQL query language written in Samskrutam (Sanskrit), on one page: every form beside its SQL, with a checked example that compiles to SQLite and PostgreSQL.">
@@ -54,7 +54,7 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
     <div class="container header-inner">
       <a href="./" class="brand">
         <span class="brand-emblem" lang="sa" aria-hidden="true">सं</span>
-        <span class="brand-title"><span lang="sa">संस्कृतम्</span> SQL <span class="badge-version">v0.6.1</span></span>
+        <span class="brand-title"><span lang="sa">संस्कृतम्</span> SQL <span class="badge-version">v0.7.0</span></span>
       </a>
       <nav class="site-nav" aria-label="Primary Navigation">
         <a href="./#playground">Playground</a>
@@ -191,7 +191,7 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
 <li><a href="#grammar-at-a-glance">Grammar at a glance</a></li>
 </ol></nav>
 <main id="reference" class="ref-main">
-<p class="ref-meta">Version 0.6.1 • <a href="llms-full.txt">this page as Markdown</a></p>
+<p class="ref-meta">Version 0.7.0 • <a href="llms-full.txt">this page as Markdown</a></p>
 <h1 id="ssql-quick-reference">SSQL Quick Reference</h1>
 <p>The whole of SSQL (संस्कृतम् SQL) on one page: every form, with its SQL counterpart and a complete example. SSQL is a relational query language whose every statement is a Samskrutam sentence; it compiles to SQL for SQLite and PostgreSQL.</p>
 <p>Every example below runs on the University Bookstore database (<code>examples/university_bookstore/SAMSQL/schema.सं</code>). The SQL under each example is what the compiler writes for SQLite. A check (<code>scripts/check_quick_reference.py</code>) compiles every example for both databases, runs it, and confirms that every form in the tables appears in an example.</p>
@@ -589,7 +589,7 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
 <tr><td><code>price + 2</code></td><td><code>मूल्यम् <span class="hl-clause">च</span> <span class="hl-num">२</span> <span class="hl-clause">च</span> <span class="hl-clause">इत्यनयोः</span> <span class="hl-agg">योगः</span></code></td><td>three or more operands: <code><span class="hl-clause">इत्येषाम्</span></code></td></tr>
 <tr><td><code>price * 2</code></td><td><code>मूल्यम् <span class="hl-clause">च</span> <span class="hl-num">२</span> <span class="hl-clause">च</span> <span class="hl-clause">इत्यनयोः</span> <span class="hl-agg">गुणनम्</span></code></td><td></td></tr>
 <tr><td><code>price - 5</code></td><td><code>मूल्यात् <span class="hl-num">५</span> <span class="hl-clause">विशोध्य</span> <span class="hl-clause">अवशिष्टम्</span></code></td><td>"having subtracted 5 from the price, the remainder"</td></tr>
-<tr><td><code>price / 2</code></td><td><code>मूल्यम् <span class="hl-num">२</span> <span class="hl-clause">विभज्य</span> <span class="hl-clause">लब्धम्</span></code></td><td>"having divided the price by 2, the quotient"</td></tr>
+<tr><td><code>price / 2</code></td><td><code>मूल्यम् <span class="hl-num">२</span> <span class="hl-clause">विभज्य</span> <span class="hl-clause">लब्धम्</span></code></td><td>"having divided the price by 2, the quotient": the exact quotient, 7 / 2 is 3.5</td></tr>
 <tr><td><code>(price + 2) - 1</code></td><td><code>मूल्यम् <span class="hl-clause">च</span> <span class="hl-num">२</span> <span class="hl-clause">च</span> <span class="hl-clause">इत्यनयोः</span> <span class="hl-clause">योगात्</span> <span class="hl-num">१</span> <span class="hl-clause">विशोध्य</span> <span class="hl-clause">अवशिष्टम्</span></code></td><td>the sum, in the ablative</td></tr>
 <tr><td><code>-price</code></td><td><code><span class="hl-clause">ऋणात्मकम्</span> मूल्यम्</code></td><td>agrees with the attribute</td></tr>
 <tr><td><code>price % 3</code></td><td><code>मूल्यस्य <span class="hl-num">३</span> <span class="hl-clause">इत्यनेन</span> <span class="hl-clause">शेषः</span></code></td><td>a further operand in the instrumental</td></tr>
@@ -618,7 +618,7 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
     t1.price + <span class="hl-num">2</span>,
     t1.price * <span class="hl-num">2</span>,
     t1.price - <span class="hl-num">5</span>,
-    t1.price / <span class="hl-num">2</span>,
+    <span class="hl-agg">CAST</span>(t1.price <span class="hl-clause">AS</span> <span class="hl-clause">REAL</span>) / <span class="hl-num">2</span>,
     t1.price + <span class="hl-num">2</span> - <span class="hl-num">1</span>,
     (-(t1.price))
 <span class="hl-clause">FROM</span>
@@ -870,6 +870,7 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
 <tr><td><code>CROSS JOIN stores</code></td><td><code>आपणैः <span class="hl-clause">सह</span> <span class="hl-clause">सर्वमेलनेन</span></code></td><td>no condition</td></tr>
 <tr><td>self-join</td><td>a named query for the second role</td><td>see <em>Named queries</em></td></tr>
 </tbody></table></div>
+<p>A join rule pairs an attribute with the key of the table it names: <code>पुस्तकस्य लेखकसङ्ख्या</code> with <code>लेखकस्य सङ्ख्या</code>. A join that pairs the source's key with an attribute of the joined table gives each source row once for every joined row; a sum, average or count of the source's own attributes is taken from the source alone, or from a named query that gives one row for each source row.</p>
 <figure class="example">
 <div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
     लेखकैः <span class="hl-clause">सह</span> पुस्तकस्य लेखकसङ्ख्या लेखकस्य सङ्ख्या <span class="hl-clause">इत्यनया</span> <span class="hl-comp">समा</span> <span class="hl-clause">अस्ति</span> <span class="hl-clause">इति</span> <span class="hl-clause">मेलनेन</span>
@@ -929,13 +930,15 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
 </figure>
 <h2 id="subqueries">Subqueries</h2>
 <p>A query inside another is quoted with <code><span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span></code>, and takes the case its place needs.</p>
+<p>Inside it, an attribute of the enclosing query's row is named with that table's genitive singular, as in a join: <code>पुस्तकस्य लेखकसङ्ख्या</code>. An attribute named alone belongs to the inner query's own tables. An existence test (<code><span class="hl-clause">विद्यते</span></code>) names the row it is asked for in this way.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>SQL</th><th>SSQL</th><th>Note</th></tr></thead>
 <tbody>
 <tr><td><code>price &gt; (SELECT AVG(price) …)</code></td><td><code>मूल्यम् <span class="hl-clause">यत्</span> पुस्तकेभ्यः मूल्यस्य <span class="hl-agg">माध्यम्</span> <span class="hl-verb">आह्रियताम्</span> <span class="hl-clause">इति</span> <span class="hl-clause">इत्यस्मात्</span> <span class="hl-comp">अधिकम्</span> <span class="hl-clause">अस्ति</span></code></td><td>a single value</td></tr>
 <tr><td><code>id IN (SELECT book_id …)</code></td><td><code>सङ्ख्या <span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span> <span class="hl-clause">इत्यासु</span> <span class="hl-clause">अस्ति</span></code></td><td><code><span class="hl-clause">इत्येषु</span></code> for a masculine or neuter attribute</td></tr>
 <tr><td><code>EXISTS (SELECT …)</code></td><td><code><span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span> <span class="hl-clause">विद्यते</span></code></td><td>"exists"</td></tr>
-<tr><td><code>NOT EXISTS (SELECT …)</code></td><td><code><span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span> <span class="hl-clause">न</span> <span class="hl-clause">विद्यते</span></code></td><td></td></tr>
+<tr><td><code>NOT IN (SELECT …)</code></td><td><code>सङ्ख्या <span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span> <span class="hl-clause">इत्यासु</span> <span class="hl-clause">नास्ति</span></code></td><td>as in SQL: when the inner query gives an empty value, no row is kept</td></tr>
+<tr><td><code>NOT EXISTS (SELECT …)</code></td><td><code><span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span> <span class="hl-clause">न</span> <span class="hl-clause">विद्यते</span></code></td><td>"has no matching row", for an inner query that may give an empty value</td></tr>
 <tr><td><code>FROM (SELECT …)</code></td><td><code><span class="hl-clause">यत्</span> … <span class="hl-clause">इति</span> <span class="hl-clause">आश्रित्य</span></code></td><td>"having taken" the result as the source</td></tr>
 </tbody></table></div>
 <figure class="example">
@@ -964,6 +967,21 @@ figure.example { display: grid; grid-template-columns: repeat(auto-fit, minmax(2
     books t1
 <span class="hl-clause">WHERE</span>
     t1.id <span class="hl-clause">IN</span> (<span class="hl-verb">SELECT</span>
+    t2.book_id
+<span class="hl-clause">FROM</span>
+    sale_items t2)<span class="hl-danda">;</span></code></pre></div>
+</figure>
+<figure class="example">
+<div class="pane ssql"><span class="label">SSQL</span><pre lang="sa"><code>पुस्तकेभ्यः
+    सङ्ख्या <span class="hl-clause">यत्</span> विक्रयणवस्तुभ्यः विक्रयणवस्तुनः पुस्तकसङ्ख्या <span class="hl-verb">आह्रियताम्</span> <span class="hl-clause">इति</span> <span class="hl-clause">इत्यासु</span> <span class="hl-clause">नास्ति</span> <span class="hl-clause">इति</span> <span class="hl-clause">नियमेन</span>
+    शीर्षकम्
+<span class="hl-verb">आह्रियताम्</span> <span class="hl-danda">।</span></code></pre></div>
+<div class="pane sql"><span class="label">SQLite</span><pre><code><span class="hl-verb">SELECT</span>
+    t1.title
+<span class="hl-clause">FROM</span>
+    books t1
+<span class="hl-clause">WHERE</span>
+    t1.id <span class="hl-clause">NOT</span> <span class="hl-clause">IN</span> (<span class="hl-verb">SELECT</span>
     t2.book_id
 <span class="hl-clause">FROM</span>
     sale_items t2)<span class="hl-danda">;</span></code></pre></div>

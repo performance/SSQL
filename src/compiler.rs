@@ -593,6 +593,137 @@ impl Compiler {
             .collect()
     }
 
+    /// A source the parser refused, read word by word for a slip whose
+    /// parse error points elsewhere (internal issue 0023). Called only after
+    /// parsing has failed, so it never refuses a source that parses.
+    fn explain_parse_failure(&self, tokens: &[crate::annotator::LexerToken]) -> Option<String> {
+        use crate::types::{Linga, Vachana, Vibhakti};
+        let mut m = crate::morphology::MorphologyEngine::new().ok()?;
+        let mut form = |stem: &str, g: Linga, v: Vachana, case: Vibhakti| {
+            m.decline_with_gender(stem, g, v).ok().and_then(|t| t.forms.get(&case).cloned())
+        };
+        // Every table's ablative, instrumental and genitive; every column's
+        // nominative, with its gender and number.
+        let mut ablative = HashMap::new();
+        let mut instrumental = HashMap::new();
+        let mut genitive = HashMap::new();
+        let mut nominative: HashMap<String, (Linga, Vachana)> = HashMap::new();
+        for info in self.schema.tables.values() {
+            if let Some(f) = form(&info.pratipadika, info.gender, Vachana::Bahu, Vibhakti::Panchami) {
+                ablative.insert(f, info.pratipadika.clone());
+            }
+            if let Some(f) = form(&info.pratipadika, info.gender, Vachana::Bahu, Vibhakti::Tritiya) {
+                instrumental.insert(f, info.pratipadika.clone());
+            }
+            if let Some(f) = form(&info.pratipadika, info.gender, Vachana::Eka, Vibhakti::Shashthi) {
+                genitive.insert(f, info.pratipadika.clone());
+            }
+            for c in info.fields.values() {
+                let v = c.vachana.unwrap_or(Vachana::Eka);
+                if let Some(f) = form(&c.pratipadika, c.gender, v, Vibhakti::Prathama) {
+                    nominative.insert(f, (c.gender, v));
+                }
+            }
+        }
+        let join_words = ["मेलनेन", "वाममेलनेन", "दक्षिणमेलनेन", "पूर्णमेलनेन", "सर्वमेलनेन"];
+        let is_pronoun = |t: &str| t.starts_with("इत्य");
+        for statement in tokens.split(|t| matches!(t.token_type, crate::annotator::TokenType::Purnadanda)) {
+            let text = |i: usize| statement.get(i).map_or("", |t| t.text.as_str());
+            let at = |i: usize| statement.get(i).map_or(0, |t| t.position);
+
+            // Two tables in the ablative: a sentence reads from one.
+            for i in 0..statement.len() {
+                if (i == 0 || text(i - 1) == "यत्") && ablative.contains_key(text(i)) {
+                    if let Some(second) = ablative.get(text(i + 1)) {
+                        // `आपणेभ्यः नाम`: a qualifier in the wrong case, which
+                        // the validator names.
+                        if self.schema.resolve_column(text(i + 2), Some(second)).is_some() {
+                            continue;
+                        }
+                        let join = self.schema.tables.get(second)
+                            .and_then(|info| form(&info.pratipadika, info.gender, Vachana::Bahu, Vibhakti::Tritiya))
+                            .unwrap_or_else(|| second.clone());
+                        return Some(format!(
+                            "`{}` and `{}` at byte offset {} both name a table to read from, and a sentence reads from one table: join the second with `{} सह … इति मेलनेन`",
+                            text(i), text(i + 1), at(i + 1), join
+                        ));
+                    }
+                }
+            }
+
+            // A join states how its rows meet, then its join word.
+            let joins: Vec<usize> = (1..statement.len())
+                .filter(|&i| text(i) == "सह" && instrumental.contains_key(text(i - 1)))
+                .collect();
+            let join_word_count = statement.iter().filter(|t| join_words.contains(&t.text.as_str())).count();
+            if joins.len() > join_word_count {
+                // The join whose rule is missing: the first not followed,
+                // before the next join, by a join word.
+                let missing = joins.iter().enumerate().find(|(n, &i)| {
+                    let end = joins.get(n + 1).copied().unwrap_or(statement.len());
+                    !(i + 1..end).any(|k| join_words.contains(&text(k)))
+                });
+                if let Some((_, &i)) = missing {
+                    return Some(format!(
+                        "the join with `{}` at byte offset {} states how its rows meet, and ends with its join word: `{} सह <rule> इति मेलनेन`, the rule naming the attributes that match (`… इत्यनया समा अस्ति`); `{} सह सर्वमेलनेन` pairs every row with every row",
+                        text(i - 1), at(i - 1), text(i - 1), text(i - 1)
+                    ));
+                }
+            }
+
+            // Emptiness is said with रिक्त- and the verb, not compared.
+            for i in 0..statement.len() {
+                let word = text(i);
+                if !word.starts_with("रिक्त") {
+                    continue;
+                }
+                let compared = is_pronoun(text(i + 1))
+                    || ["रिक्तेन", "रिक्तया", "रिक्तैः", "रिक्ताभिः"].contains(&word)
+                    || ["समः", "समा", "समम्"].contains(&text(i + 1));
+                if !compared {
+                    continue;
+                }
+                let column = text(i.wrapping_sub(1));
+                let expected = nominative.get(column)
+                    .and_then(|&(g, v)| crate::validator::expected_adjective("रिक्त", g, v))
+                    .unwrap_or_else(|| "रिक्त-".to_string());
+                return Some(format!(
+                    "`{}` at byte offset {}: an empty value is said with `रिक्त-`, agreeing with the attribute, and `अस्ति` or `नास्ति`: `{} {} अस्ति`",
+                    word, at(i), if column.is_empty() { "…" } else { column }, expected
+                ));
+            }
+
+            // Two items with no च between them, in a sentence with a च-list.
+            if statement.iter().any(|t| t.text == "च") {
+                for i in 0..statement.len() {
+                    if !nominative.contains_key(text(i)) {
+                        continue;
+                    }
+                    // The next item: a column, perhaps with its table's genitive.
+                    let (start, end) = if genitive.contains_key(text(i + 1)) && nominative.contains_key(text(i + 2)) {
+                        (i + 1, i + 2)
+                    } else if nominative.contains_key(text(i + 1)) {
+                        (i + 1, i + 1)
+                    } else {
+                        continue;
+                    };
+                    // `मूल्यम् भण्डारः इत्यस्मात् …` compares the two.
+                    if is_pronoun(text(end + 1)) {
+                        continue;
+                    }
+                    let first_start = if genitive.contains_key(text(i.wrapping_sub(1))) { i - 1 } else { i };
+                    let first: Vec<&str> = (first_start..=i).map(text).collect();
+                    let second: Vec<&str> = (start..=end).map(text).collect();
+                    return Some(format!(
+                        "`{}` and `{}` at byte offset {} follow each other with nothing between them: every item of a `च` list takes its own `च`, the last one too: `{} च {} च`",
+                        first.join(" "), second.join(" "), at(start), first.join(" "), second.join(" ")
+                    ));
+                }
+            }
+        }
+        None
+    }
+
     fn compile_string_with_path_unhinted(&mut self, source: &str, _source_path: &Path) -> Result<String> {
         use crate::lexer::tokenize;
         use crate::ssql_parser::{convert_vibhakti_tokens, parse};
@@ -687,6 +818,7 @@ impl Compiler {
         }
         
         // PASS 2: Full Parse with Real Schema
+        let raw_tokens = lexer_tokens.clone();
         let mut annotator = crate::annotator::Annotator::new()?;
         let enriched_tokens = annotator.annotate(lexer_tokens, &self.schema)?;
         let parser_tokens = convert_vibhakti_tokens(enriched_tokens);
@@ -694,8 +826,11 @@ impl Compiler {
         let mut ast = crate::ssql_parser::parse_checked(parser_tokens)
             .map_err(|errors| {
                 crate::declaration_check::keyword_used_as_name(source)
+                    .or_else(|| self.explain_parse_failure(&raw_tokens))
                     .map(|m| anyhow::anyhow!("Syntax error: {}", m))
-                    .unwrap_or_else(|| anyhow::anyhow!("Syntax error: {}", spans_to_offsets(&errors.join("; "), &positions, source.len())))
+                    // The first error is the cause; later ones follow from
+                    // the parser's attempts to read past it (0023).
+                    .unwrap_or_else(|| anyhow::anyhow!("Syntax error: {}", spans_to_offsets(errors.first().map_or("", String::as_str), &positions, source.len())))
             })?;
 
         normalize_udf_select_columns(&mut ast, &self.schema);

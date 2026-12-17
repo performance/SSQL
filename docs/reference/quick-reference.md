@@ -517,7 +517,7 @@ compound expression nests: `मूल्यम् च २ च इत्यनय
 | `price + 2` | `मूल्यम् च २ च इत्यनयोः योगः` | three or more operands: `इत्येषाम्` |
 | `price * 2` | `मूल्यम् च २ च इत्यनयोः गुणनम्` | |
 | `price - 5` | `मूल्यात् ५ विशोध्य अवशिष्टम्` | "having subtracted 5 from the price, the remainder" |
-| `price / 2` | `मूल्यम् २ विभज्य लब्धम्` | "having divided the price by 2, the quotient" |
+| `price / 2` | `मूल्यम् २ विभज्य लब्धम्` | "having divided the price by 2, the quotient": the exact quotient, 7 / 2 is 3.5 |
 | `(price + 2) - 1` | `मूल्यम् च २ च इत्यनयोः योगात् १ विशोध्य अवशिष्टम्` | the sum, in the ablative |
 | `-price` | `ऋणात्मकम् मूल्यम्` | agrees with the attribute |
 | `price % 3` | `मूल्यस्य ३ इत्यनेन शेषः` | a further operand in the instrumental |
@@ -549,7 +549,7 @@ SELECT
     t1.price + 2,
     t1.price * 2,
     t1.price - 5,
-    t1.price / 2,
+    CAST(t1.price AS REAL) / 2,
     t1.price + 2 - 1,
     (-(t1.price))
 FROM
@@ -855,6 +855,13 @@ attributes are named with the table in the genitive singular.
 | `CROSS JOIN stores` | `आपणैः सह सर्वमेलनेन` | no condition |
 | self-join | a named query for the second role | see *Named queries* |
 
+A join rule pairs an attribute with the key of the table it names:
+`पुस्तकस्य लेखकसङ्ख्या` with `लेखकस्य सङ्ख्या`. A join that pairs the source's
+key with an attribute of the joined table gives each source row once for every
+joined row; a sum, average or count of the source's own attributes is taken
+from the source alone, or from a named query that gives one row for each
+source row.
+
 ```ssql
 पुस्तकेभ्यः
     लेखकैः सह पुस्तकस्य लेखकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन
@@ -937,12 +944,18 @@ CROSS JOIN stores t2;
 A query inside another is quoted with `यत् … इति`, and takes the case its
 place needs.
 
+Inside it, an attribute of the enclosing query's row is named with that
+table's genitive singular, as in a join: `पुस्तकस्य लेखकसङ्ख्या`. An
+attribute named alone belongs to the inner query's own tables. An existence
+test (`विद्यते`) names the row it is asked for in this way.
+
 | SQL | SSQL | Note |
 |---|---|---|
 | `price > (SELECT AVG(price) …)` | `मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति` | a single value |
 | `id IN (SELECT book_id …)` | `सङ्ख्या यत् … इति इत्यासु अस्ति` | `इत्येषु` for a masculine or neuter attribute |
 | `EXISTS (SELECT …)` | `यत् … इति विद्यते` | "exists" |
-| `NOT EXISTS (SELECT …)` | `यत् … इति न विद्यते` | |
+| `NOT IN (SELECT …)` | `सङ्ख्या यत् … इति इत्यासु नास्ति` | as in SQL: when the inner query gives an empty value, no row is kept |
+| `NOT EXISTS (SELECT …)` | `यत् … इति न विद्यते` | "has no matching row", for an inner query that may give an empty value |
 | `FROM (SELECT …)` | `यत् … इति आश्रित्य` | "having taken" the result as the source |
 
 ```ssql
@@ -978,6 +991,25 @@ FROM
     books t1
 WHERE
     t1.id IN (SELECT
+    t2.book_id
+FROM
+    sale_items t2);
+```
+
+```ssql
+पुस्तकेभ्यः
+    सङ्ख्या यत् विक्रयणवस्तुभ्यः विक्रयणवस्तुनः पुस्तकसङ्ख्या आह्रियताम् इति इत्यासु नास्ति इति नियमेन
+    शीर्षकम्
+आह्रियताम् ।
+```
+
+```sql
+SELECT
+    t1.title
+FROM
+    books t1
+WHERE
+    t1.id NOT IN (SELECT
     t2.book_id
 FROM
     sale_items t2);

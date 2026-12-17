@@ -8,7 +8,7 @@
 use crate::ast::{AstNode, Statement, DqlStatement, Expression, SetOpStatement};
 use crate::schema::Schema;
 use crate::types::{Linga, Vachana, Vibhakti};
-use crate::diagnostics::{Diagnostic, Location, VerbAction};
+use crate::diagnostics::{Diagnostic, KindMeeting, Location, ValueKind, VerbAction};
 use anyhow::Result;
 use std::collections::HashMap;
 
@@ -46,6 +46,8 @@ pub struct Validator<'a> {
     /// The names declared with `बाह्या सञ्ज्ञा`, which a LIMIT or OFFSET may
     /// take as its count.
     external_values: Vec<String>,
+    /// The tables (stems) the query being visited reads: its source and joins.
+    statement_tables: Vec<String>,
 }
 
 impl<'a> Validator<'a> {
@@ -61,6 +63,7 @@ impl<'a> Validator<'a> {
             cte_numbers: HashMap::new(),
             errors: Vec::new(),
             external_values: Vec::new(),
+            statement_tables: Vec::new(),
         }
     }
 
@@ -256,6 +259,11 @@ impl<'a> Validator<'a> {
                     crate::ast::DmlStatement::Insert { .. } => {}
                 }
                 match dml {
+                    crate::ast::DmlStatement::Insert { table, values, .. } => self.check_assignment_kinds(table, values),
+                    crate::ast::DmlStatement::Update { table, set_clause, .. } => self.check_assignment_kinds(table, &set_clause.assignments),
+                    _ => {}
+                }
+                match dml {
                     crate::ast::DmlStatement::Insert { values, .. } => self.check_value_uses(values),
                     crate::ast::DmlStatement::Update { set_clause, where_clause, .. } => {
                         self.check_value_uses(&set_clause.assignments);
@@ -442,6 +450,20 @@ impl<'a> Validator<'a> {
                         };
                         if g1 != g2 && !same_sql_type {
                             self.warnings.push(Diagnostic::SetOperationGender { position: i + 1, first: *g1, this: *g2, location: None }.labelled());
+                        } else if let (Some(k1), Some(k2)) = (
+                            t1.as_deref().and_then(ValueKind::of_sql_type),
+                            t2.as_deref().and_then(ValueKind::of_sql_type),
+                        ) {
+                            if k1 != k2 && k1 != ValueKind::Boolean && k2 != ValueKind::Boolean {
+                                self.warnings.push(Diagnostic::ValueKinds {
+                                    first: String::new(),
+                                    first_kind: k1,
+                                    second: String::new(),
+                                    second_kind: k2,
+                                    meeting: KindMeeting::Combine(i + 1),
+                                    location: None,
+                                }.labelled());
+                            }
                         }
                     }
                 }
@@ -506,6 +528,16 @@ impl<'a> Validator<'a> {
     }
 
     fn visit_dql(&mut self, dql: &DqlStatement) {
+        let tables = std::iter::once(&dql.source.table)
+            .chain(dql.joins.iter().map(|j| &j.table))
+            .map(|t| self.schema.resolve_pratipadika(&t.text).unwrap_or(&t.pratipadika).to_string())
+            .collect();
+        let previous_tables = std::mem::replace(&mut self.statement_tables, tables);
+        self.visit_dql_clauses(dql);
+        self.statement_tables = previous_tables;
+    }
+
+    fn visit_dql_clauses(&mut self, dql: &DqlStatement) {
         self.check_dql_shape(dql);
         let previous_context = self.current_table_context.clone();
         let table_pratipadika = self.schema.resolve_pratipadika(&dql.source.table.text)
@@ -535,6 +567,9 @@ impl<'a> Validator<'a> {
         for join in &dql.joins {
             self.check_collection_plural(&join.table, Vibhakti::Tritiya);
         }
+        self.check_outer_join_filter(dql);
+        self.check_join_keys(dql);
+        self.check_fan_out(dql);
 
         // 2. Subject-Verb Agreement check
         if let Some(verb) = &dql.verb_token {
@@ -996,6 +1031,519 @@ impl<'a> Validator<'a> {
                     .map(|(_, sql_type, _)| sql_type.to_string())
             }
             _ => None,
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Kinds of value (internal issues 0020, 0030): a comparison, a range,
+    // arithmetic, a pattern, a written value and a combined column each
+    // take values of one kind. A value whose kind is unknown is not judged.
+    // -----------------------------------------------------------------
+
+    fn value_kind(&mut self, expr: &Expression) -> Option<ValueKind> {
+        use crate::ast::{AggFunc, BinaryOperator as B, Literal};
+        match expr {
+            Expression::Identifier(_) | Expression::FieldAccess { .. } => {
+                self.get_expr_sql_type(expr).and_then(|t| ValueKind::of_sql_type(&t))
+            }
+            Expression::Literal(Literal::Number(_)) => Some(ValueKind::Number),
+            Expression::Literal(Literal::String(_)) => Some(ValueKind::Text),
+            Expression::BinaryOp { op: B::Add | B::Subtract | B::Multiply | B::Divide, .. } => Some(ValueKind::Number),
+            Expression::Aggregate { func, expr: inner, .. } => match func {
+                AggFunc::Count | AggFunc::Sum | AggFunc::Avg => Some(ValueKind::Number),
+                AggFunc::Max | AggFunc::Min => self.value_kind(inner),
+            },
+            Expression::Cast { data_type, .. } => ValueKind::of_sql_type(&data_type.to_string()),
+            Expression::Subquery(_) => self
+                .infer_query_columns(expr)
+                .filter(|cols| cols.len() == 1)
+                .and_then(|cols| cols[0].2.clone())
+                .and_then(|t| ValueKind::of_sql_type(&t)),
+            _ => None,
+        }
+    }
+
+    /// The expression as the writer wrote it, for a message.
+    fn shown(expr: &Expression) -> String {
+        use crate::ast::Literal;
+        match expr {
+            Expression::Identifier(id) => id.text.clone(),
+            Expression::FieldAccess { object, field } => format!("{} {}", Self::shown(object), field.text),
+            Expression::Literal(Literal::Number(n)) => n.clone(),
+            Expression::Literal(Literal::String(t)) => format!("\"{}\"", t),
+            Expression::Aggregate { .. } | Expression::BinaryOp { .. } => "this value".to_string(),
+            _ => "this value".to_string(),
+        }
+    }
+
+    fn expr_location(expr: &Expression) -> Option<Location> {
+        match expr {
+            Expression::Identifier(id) => Location::tokens(id.span),
+            Expression::FieldAccess { field, object } => {
+                Location::tokens(field.span).or_else(|| Self::expr_location(object))
+            }
+            _ => None,
+        }
+    }
+
+    /// The items of a `च` chain: an IN list, an insert's values, an
+    /// update's changes.
+    fn and_items(expr: &Expression) -> Vec<&Expression> {
+        match expr {
+            Expression::LogicalOp { left, op: crate::ast::LogicalOperator::And, right } => {
+                let mut items = Self::and_items(left);
+                items.extend(Self::and_items(right));
+                items
+            }
+            other => vec![other],
+        }
+    }
+
+    /// `YYYY-MM-DD`, optionally with a time `HH:MM` or `HH:MM:SS`.
+    fn is_date_constant(text: &str) -> bool {
+        let (date, time) = match text.split_once([' ', 'T']) {
+            Some((d, t)) => (d, Some(t)),
+            None => (text, None),
+        };
+        let parts: Vec<&str> = date.split('-').collect();
+        if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
+            return false;
+        }
+        if !parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_digit())) {
+            return false;
+        }
+        let (y, m, d): (u32, u32, u32) = (parts[0].parse().unwrap(), parts[1].parse().unwrap(), parts[2].parse().unwrap());
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        let days = match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return false,
+        };
+        if d == 0 || d > days {
+            return false;
+        }
+        match time {
+            None => true,
+            Some(t) => {
+                let tp: Vec<&str> = t.split(':').collect();
+                (tp.len() == 2 || tp.len() == 3)
+                    && tp.iter().all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_digit()))
+                    && tp[0].parse::<u32>().unwrap() < 24
+                    && tp[1].parse::<u32>().unwrap() < 60
+                    && tp.get(2).map_or(true, |s| s.parse::<u32>().unwrap() < 60)
+            }
+        }
+    }
+
+    /// A day-month-year date (`15-06-2023`, `15/06/2023`, `15.06.2023`) as
+    /// year-month-day, when it is one.
+    fn day_month_year_as_iso(text: &str) -> Option<String> {
+        let parts: Vec<&str> = text.split(['-', '/', '.']).collect();
+        if parts.len() == 3 && parts[0].len() <= 2 && parts[1].len() <= 2 && parts[2].len() == 4 {
+            let iso = format!("{}-{:0>2}-{:0>2}", parts[2], parts[1], parts[0]);
+            if Self::is_date_constant(&iso) {
+                return Some(iso);
+            }
+        }
+        None
+    }
+
+    fn check_date_constant(&mut self, text: &str, location: Option<Location>) {
+        if !Self::is_date_constant(text) {
+            self.warnings.push(Diagnostic::DateConstantForm {
+                text: text.to_string(),
+                instead: Self::day_month_year_as_iso(text),
+                location,
+            }.labelled());
+        }
+    }
+
+    /// Two values meet; they are of one kind, or a date meets a constant
+    /// written as text, which must then be a date.
+    fn check_kinds_meet(&mut self, a: &Expression, a_kind: ValueKind, b: &Expression, b_kind: Option<ValueKind>, meeting: KindMeeting) {
+        use crate::ast::Literal;
+        let Some(b_kind) = b_kind else { return };
+        if a_kind == ValueKind::Boolean || b_kind == ValueKind::Boolean || a_kind == b_kind {
+            return;
+        }
+        let location = Self::expr_location(a).or_else(|| Self::expr_location(b));
+        match (a_kind, b_kind, b) {
+            (ValueKind::Date, ValueKind::Text, Expression::Literal(Literal::String(t))) => {
+                self.check_date_constant(t, location);
+                return;
+            }
+            _ => {}
+        }
+        if let (ValueKind::Text, ValueKind::Date, Expression::Literal(Literal::String(t))) = (a_kind, b_kind, a) {
+            self.check_date_constant(t, location);
+            return;
+        }
+        self.warnings.push(Diagnostic::ValueKinds {
+            first: Self::shown(a),
+            first_kind: a_kind,
+            second: Self::shown(b),
+            second_kind: b_kind,
+            meeting,
+            location,
+        }.labelled());
+    }
+
+    fn check_comparison_kinds(&mut self, left: &Expression, op: &crate::ast::BinaryOperator, right: &Expression) {
+        use crate::ast::BinaryOperator as B;
+        let Some(left_kind) = self.value_kind(left) else { return };
+        if matches!(op, B::Like | B::NotLike | B::Regexp) {
+            if left_kind != ValueKind::Text && left_kind != ValueKind::Boolean {
+                self.warnings.push(Diagnostic::ValueKinds {
+                    first: Self::shown(left),
+                    first_kind: left_kind,
+                    second: String::new(),
+                    second_kind: ValueKind::Text,
+                    meeting: KindMeeting::Pattern,
+                    location: Self::expr_location(left),
+                }.labelled());
+            }
+            return;
+        }
+        if matches!(op, B::Equal | B::NotEqual) && left_kind == ValueKind::Text {
+            if let Expression::Literal(crate::ast::Literal::String(t)) = right {
+                if t.contains('%') {
+                    self.warnings.push(Diagnostic::PatternWithEquals {
+                        text: t.clone(),
+                        location: Self::expr_location(left),
+                    }.labelled());
+                }
+            }
+        }
+        let items: Vec<&Expression> = if matches!(op, B::In | B::NotIn) { Self::and_items(right) } else { vec![right] };
+        for item in items {
+            let kind = self.value_kind(item);
+            self.check_kinds_meet(left, left_kind, item, kind, KindMeeting::Compare);
+        }
+    }
+
+    /// An insert's values and an update's changes: each value is of its
+    /// column's kind.
+    fn check_assignment_kinds(&mut self, table: &crate::ast::Identifier, assignments: &Expression) {
+        let context = self.schema.resolve_pratipadika(&table.text).unwrap_or(&table.text).to_string();
+        let previous = self.current_table_context.replace(context);
+        for item in Self::and_items(assignments) {
+            if let Expression::BinaryOp { left, op: crate::ast::BinaryOperator::Equal, right } = item {
+                if matches!(**right, Expression::Literal(crate::ast::Literal::Null)) {
+                    continue;
+                }
+                if let Some(column_kind) = self.value_kind(left) {
+                    let value_kind = self.value_kind(right);
+                    self.check_kinds_meet(left, column_kind, right, value_kind, KindMeeting::Assign);
+                }
+            }
+        }
+        self.current_table_context = previous;
+    }
+
+    /// A number constant's value: Devanāgarī or Latin digits, a sign, a point.
+    fn number_value(text: &str) -> Option<f64> {
+        let latin: String = text.chars().map(|c| match c {
+            '०'..='९' => char::from(b'0' + (c as u32 - '०' as u32) as u8),
+            other => other,
+        }).collect();
+        latin.parse().ok()
+    }
+
+    /// A range's bounds, when both are constants, run from smaller to larger.
+    fn check_range_bounds(&mut self, expr: &Expression, low: &Expression, high: &Expression) {
+        use crate::ast::Literal;
+        let reversed = match (low, high) {
+            (Expression::Literal(Literal::Number(a)), Expression::Literal(Literal::Number(b))) => {
+                matches!((Self::number_value(a), Self::number_value(b)), (Some(x), Some(y)) if x > y)
+            }
+            (Expression::Literal(Literal::String(a)), Expression::Literal(Literal::String(b))) => {
+                Self::is_date_constant(a) && Self::is_date_constant(b) && a > b
+            }
+            _ => false,
+        };
+        if reversed {
+            self.warnings.push(Diagnostic::RangeReversed {
+                low: Self::shown(low),
+                high: Self::shown(high),
+                location: Self::expr_location(expr),
+            }.labelled());
+        }
+    }
+
+    /// The tables a query reads whose rows may be missing: the joined table
+    /// of a left join, the source of a right join, both of a full join.
+    /// The columns of the tables the query reads whose gender and number
+    /// agree with the comparison adjective `adj` as written, named as the
+    /// query would name them: alone for one table, else with the table's
+    /// genitive. At most six; none when the form is no comparison adjective.
+    fn columns_agreeing_with(&self, adj: &str) -> Vec<String> {
+        let forms = adjective_agreements(adj);
+        if forms.is_empty() {
+            return Vec::new();
+        }
+        let Ok(mut m) = crate::morphology::MorphologyEngine::new() else { return Vec::new() };
+        let qualify = self.statement_tables.len() > 1;
+        let mut out = Vec::new();
+        for stem in &self.statement_tables {
+            let Some(info) = self.schema.tables.get(stem) else { continue };
+            let genitive = if qualify {
+                match m.decline_with_gender(&info.pratipadika, info.gender, Vachana::Eka).ok()
+                    .and_then(|t| t.forms.get(&Vibhakti::Shashthi).cloned()) {
+                    Some(g) => Some(g),
+                    None => continue,
+                }
+            } else {
+                None
+            };
+            let mut columns: Vec<&crate::schema::ColumnInfo> = info.fields.values()
+                .filter(|c| forms.contains(&(c.gender, c.vachana.unwrap_or(Vachana::Eka))))
+                .collect();
+            columns.sort_by(|a, b| a.sql_name.cmp(&b.sql_name));
+            columns.dedup_by(|a, b| a.sql_name == b.sql_name);
+            for c in columns {
+                let Some(word) = m.decline_with_gender(&c.pratipadika, c.gender, c.vachana.unwrap_or(Vachana::Eka)).ok()
+                    .and_then(|t| t.forms.get(&Vibhakti::Prathama).cloned()) else { continue };
+                out.push(match &genitive {
+                    Some(g) => format!("{} {}", g, word),
+                    None => word,
+                });
+            }
+        }
+        out.truncate(6);
+        out
+    }
+
+    /// The table (stem) and column of a qualified attribute (`पुस्तकस्य
+    /// लेखकसङ्ख्या`), when the table is declared and has it.
+    fn qualified_column(&self, expr: &Expression) -> Option<(String, crate::schema::ColumnInfo)> {
+        let Expression::FieldAccess { object, field } = expr else { return None };
+        let Expression::Identifier(t) = &**object else { return None };
+        let table = self.schema.resolve_pratipadika(&t.text).unwrap_or(&t.pratipadika).to_string();
+        let info = self.schema.tables.get(&table)?;
+        let (sql_name, _, owner) = self.schema.resolve_column(&field.text, Some(&table))
+            .or_else(|| self.schema.resolve_column(&field.pratipadika, Some(&table)))?;
+        if owner != table {
+            return None;
+        }
+        let column = info.fields.values().find(|c| c.sql_name == sql_name)?.clone();
+        Some((table, column))
+    }
+
+    /// The equalities of each join's rule between two qualified attributes,
+    /// as ((table, column, is key), (table, column, is key), the left side).
+    fn join_key_pairs<'e>(&self, join: &'e crate::ast::JoinClause) -> Vec<((String, crate::schema::ColumnInfo, bool), (String, crate::schema::ColumnInfo, bool), &'e Expression)> {
+        let Some(condition) = &join.condition else { return Vec::new() };
+        let is_key = |t: &str, c: &crate::schema::ColumnInfo| {
+            self.schema.tables.get(t).and_then(|i| i.primary_key_sql_name.as_deref()) == Some(c.sql_name.as_str())
+        };
+        Self::and_items(condition)
+            .into_iter()
+            .filter_map(|item| match item {
+                Expression::SanskritComparison { left, right, op: crate::ast::BinaryOperator::Equal, .. } => {
+                    let (lt, lc) = self.qualified_column(left)?;
+                    let (rt, rc) = self.qualified_column(right)?;
+                    let (lk, rk) = (is_key(&lt, &lc), is_key(&rt, &rc));
+                    Some(((lt, lc, lk), (rt, rc, rk), &**left))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A join rule pairs a table's key with an attribute that refers to that
+    /// table: one whose stem begins with another table's (`प्रकाशकसङ्ख्या`
+    /// with `लेखकस्य सङ्ख्या`), or that is declared tied to another, pairs
+    /// rows that do not belong together (0032). The longest table stem that
+    /// begins the attribute's stem is the table it names.
+    fn check_join_keys(&mut self, dql: &DqlStatement) {
+        let mut stems: Vec<&str> = self.schema.tables.keys().map(String::as_str).collect();
+        stems.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+        let mut found = Vec::new();
+        for join in &dql.joins {
+            for (a, b, left) in self.join_key_pairs(join) {
+                for ((kt, kc, k_is_key), (rt, rc, r_is_key), reference_is_left) in [(&a, &b, false), (&b, &a, true)].map(|(x, y, l)| (x.clone(), y.clone(), l)) {
+                    if !k_is_key || r_is_key || kt == rt {
+                        continue;
+                    }
+                    let names = self.schema.references.get(&(rt.clone(), rc.sql_name.clone())).cloned()
+                        .or_else(|| stems.iter().find(|s| rc.pratipadika.starts_with(**s)).map(|s| s.to_string()));
+                    let Some(names) = names else { continue };
+                    if names == kt {
+                        continue;
+                    }
+                    let shown = |t: &str, c: &crate::schema::ColumnInfo| {
+                        let mut m = crate::morphology::MorphologyEngine::new().ok();
+                        let mut form = |stem: &str, g, v, case| m.as_mut()?.decline_with_gender(stem, g, v).ok()?.forms.get(&case).cloned();
+                        let info = self.schema.tables.get(t)?;
+                        let g = form(&info.pratipadika, info.gender, Vachana::Eka, Vibhakti::Shashthi)?;
+                        let n = form(&c.pratipadika, c.gender, c.vachana.unwrap_or(Vachana::Eka), Vibhakti::Prathama)?;
+                        Some(format!("{} {}", g, n))
+                    };
+                    let attribute = shown(&rt, &rc).unwrap_or_else(|| rc.pratipadika.clone());
+                    let key = shown(&kt, &kc).unwrap_or_else(|| kc.pratipadika.clone());
+                    let location = if reference_is_left { Self::expr_location(left) } else { None }.or_else(|| Self::expr_location(left));
+                    found.push(Diagnostic::JoinKeyOfOtherTable { attribute, names, key, key_table: kt.clone(), location });
+                }
+            }
+        }
+        for d in found {
+            self.warnings.push(d.labelled());
+        }
+    }
+
+    /// A join whose rule pairs the source's key with an attribute of the
+    /// joined table that is not its key gives each source row once for every
+    /// joined row; a sum, average or count of a source attribute then counts
+    /// it that many times (0026). A lookup (the source's reference to the
+    /// joined table's key) repeats nothing, nor do `लघुतमम्`, `महत्तमम्` and a
+    /// distinct count.
+    fn check_fan_out(&mut self, dql: &DqlStatement) {
+        let source = self.schema.resolve_pratipadika(&dql.source.table.text)
+            .unwrap_or(&dql.source.table.pratipadika)
+            .to_string();
+        let mut multiplied_by = None;
+        for join in &dql.joins {
+            for (a, b, _) in self.join_key_pairs(join) {
+                for (s, j) in [(&a, &b), (&b, &a)] {
+                    if s.0 == source && s.2 && j.0 != source && !j.2 {
+                        multiplied_by = Some(j.0.clone());
+                    }
+                }
+            }
+        }
+        let Some(joined) = multiplied_by else { return };
+        let mut items: Vec<&Expression> = dql.select.columns.iter().map(|c| &c.expr).collect();
+        if let Some(h) = &dql.having {
+            items.push(&h.condition);
+        }
+        if let Some(o) = &dql.order_by {
+            items.extend(o.items.iter().map(|i| &*i.expr));
+        }
+        let mut found = None;
+        for item in items {
+            Self::visit_aggregates(item, &mut |agg| {
+                if found.is_some() {
+                    return;
+                }
+                let Expression::Aggregate { expr, func, distinct, .. } = agg else { return };
+                if *distinct || !matches!(func, crate::ast::AggFunc::Sum | crate::ast::AggFunc::Avg | crate::ast::AggFunc::Count) {
+                    return;
+                }
+                if matches!(**expr, Expression::Wildcard) {
+                    return;
+                }
+                let mut tables = Vec::new();
+                Self::qualifier_tables(expr, &mut tables);
+                let tables: Vec<String> = tables.into_iter()
+                    .map(|t| self.schema.resolve_pratipadika(&t).map(str::to_string).unwrap_or(t))
+                    .collect();
+                if !tables.is_empty() && tables.iter().all(|t| *t == source) {
+                    let word = match func {
+                        crate::ast::AggFunc::Sum => "योगः",
+                        crate::ast::AggFunc::Avg => "माध्यम्",
+                        _ => "गणना",
+                    };
+                    found = Some((format!("{} {}", Self::shown(expr), word), Self::expr_location(expr)));
+                }
+            });
+        }
+        if let Some((aggregate, location)) = found {
+            self.warnings.push(Diagnostic::FanOutAggregate { aggregate, source, joined, location }.labelled());
+        }
+    }
+
+    /// Calls `f` on every aggregate in `expr`, not inside a subquery.
+    fn visit_aggregates<'e>(expr: &'e Expression, f: &mut dyn FnMut(&'e Expression)) {
+        match expr {
+            Expression::Aggregate { .. } => f(expr),
+            Expression::Subquery(_) => {}
+            Expression::BinaryOp { left, right, .. }
+            | Expression::LogicalOp { left, right, .. }
+            | Expression::SanskritComparison { left, right, .. } => {
+                Self::visit_aggregates(left, f);
+                Self::visit_aggregates(right, f);
+            }
+            Expression::Cast { expr, .. } => Self::visit_aggregates(expr, f),
+            Expression::FunctionCall { args, .. } => args.iter().for_each(|a| Self::visit_aggregates(a, f)),
+            _ => {}
+        }
+    }
+
+    /// The qualifiers (table words) of the attributes in `expr`; a bare
+    /// attribute adds nothing.
+    fn qualifier_tables(expr: &Expression, out: &mut Vec<String>) {
+        match expr {
+            Expression::FieldAccess { object, .. } => {
+                if let Expression::Identifier(t) = &**object {
+                    out.push(t.text.clone());
+                }
+            }
+            Expression::BinaryOp { left, right, .. } => {
+                Self::qualifier_tables(left, out);
+                Self::qualifier_tables(right, out);
+            }
+            Expression::Cast { expr, .. } => Self::qualifier_tables(expr, out),
+            Expression::FunctionCall { args, .. } => args.iter().for_each(|a| Self::qualifier_tables(a, out)),
+            _ => {}
+        }
+    }
+
+    fn optional_tables(dql: &DqlStatement) -> Vec<(String, &'static str)> {
+        use crate::ast::JoinType;
+        let mut out = Vec::new();
+        for join in &dql.joins {
+            match join.join_type {
+                Some(JoinType::Left) => out.push((join.table.pratipadika.clone(), "वाममेलनेन")),
+                Some(JoinType::Right) => out.push((dql.source.table.pratipadika.clone(), "दक्षिणमेलनेन")),
+                Some(JoinType::Full) => {
+                    out.push((join.table.pratipadika.clone(), "पूर्णमेलनेन"));
+                    out.push((dql.source.table.pratipadika.clone(), "पूर्णमेलनेन"));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// A test in the rule (WHERE) on an attribute of an outer join's optional
+    /// side keeps only the matched rows, which undoes the outer join (0025).
+    /// An emptiness test (`रिक्त-`) is what such a rule usually means, and is
+    /// kept; so is any test inside a `वा` list, which may keep the others.
+    fn check_outer_join_filter(&mut self, dql: &DqlStatement) {
+        let optional = Self::optional_tables(dql);
+        let Some(where_clause) = &dql.where_clause else { return };
+        if optional.is_empty() {
+            return;
+        }
+        for item in Self::and_items(&where_clause.condition) {
+            let attribute = match item {
+                Expression::SanskritComparison { left, adjective, .. } => {
+                    if adjective.as_ref().is_some_and(|a| a.text.starts_with("रिक्त")) {
+                        continue;
+                    }
+                    &**left
+                }
+                Expression::Between { expr, .. } => &**expr,
+                _ => continue,
+            };
+            let owner = match attribute {
+                Expression::FieldAccess { object, .. } => match &**object {
+                    Expression::Identifier(t) => Some(self.schema.resolve_pratipadika(&t.text).unwrap_or(&t.pratipadika).to_string()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(owner) = owner {
+                if let Some((_, join_word)) = optional.iter().find(|(t, _)| *t == owner) {
+                    self.warnings.push(Diagnostic::OuterJoinUndone {
+                        attribute: Self::shown(attribute),
+                        join_word: join_word.to_string(),
+                        location: Self::expr_location(attribute),
+                    }.labelled());
+                }
+            }
         }
     }
 
@@ -1529,6 +2077,7 @@ impl<'a> Validator<'a> {
                 self.visit_expression(left);
                 self.visit_expression(right);
                 self.check_one_column(right);
+                self.check_comparison_kinds(left, op, right);
 
                 let (col_gender, col_vachana) = self.get_expr_gender_and_vachana(left);
 
@@ -1629,6 +2178,7 @@ impl<'a> Validator<'a> {
                                 gender,
                                 vachana,
                                 expected: expected_adjective(adj, gender, vachana),
+                                agreeing: self.columns_agreeing_with(adj),
                                 location: Location::tokens(adj_id.span),
                             }.labelled());
                         }
@@ -1647,6 +2197,20 @@ impl<'a> Validator<'a> {
                     });
                     if is_date {
                         self.warnings.push("Grammar error: arithmetic on a date is not available, since SQLite and PostgreSQL read it differently; `अन्तरम्` gives the days from a date to today, and `वर्षम्`, `मासः` and `दिनम्` its parts".to_string());
+                    }
+                }
+                if matches!(op, crate::ast::BinaryOperator::Add | crate::ast::BinaryOperator::Subtract | crate::ast::BinaryOperator::Multiply | crate::ast::BinaryOperator::Divide) {
+                    for operand in [&**left, &**right] {
+                        if let Some(kind @ (ValueKind::Text | ValueKind::Boolean)) = self.value_kind(operand) {
+                            self.warnings.push(Diagnostic::ValueKinds {
+                                first: Self::shown(operand),
+                                first_kind: kind,
+                                second: String::new(),
+                                second_kind: ValueKind::Number,
+                                meeting: KindMeeting::Arithmetic,
+                                location: Self::expr_location(operand),
+                            }.labelled());
+                        }
                     }
                 }
                 // The object of a gerund is in the accusative: what is taken
@@ -1710,6 +2274,7 @@ impl<'a> Validator<'a> {
                                 gender,
                                 vachana: word_vachana,
                                 expected: Some(expected.to_string()),
+                                agreeing: Vec::new(),
                                 location: Location::tokens(d_id.span),
                             }.labelled());
                         }
@@ -1734,6 +2299,13 @@ impl<'a> Validator<'a> {
                 self.visit_expression(expr);
                 self.visit_expression(low);
                 self.visit_expression(high);
+                self.check_range_bounds(expr, low, high);
+                if let Some(kind) = self.value_kind(expr) {
+                    for bound in [&**low, &**high] {
+                        let bound_kind = self.value_kind(bound);
+                        self.check_kinds_meet(expr, kind, bound, bound_kind, KindMeeting::Compare);
+                    }
+                }
             }
             Expression::Exists { subquery, .. } => {
                 self.visit_dql(subquery);
@@ -1782,7 +2354,7 @@ impl<'a> Validator<'a> {
 
 /// The form of a comparison adjective's family (सम, अधिक, न्यून, रिक्त,
 /// सदृश) that agrees with `gender` and `vachana`.
-fn expected_adjective(adj: &str, gender: Linga, vachana: Vachana) -> Option<String> {
+pub(crate) fn expected_adjective(adj: &str, gender: Linga, vachana: Vachana) -> Option<String> {
     let family = ["सदृश", "अधिक", "न्यून", "रिक्त", "सम"].into_iter().find(|s| adj.starts_with(s))?;
     let ending = match (gender, vachana) {
         (Linga::Masculine, Vachana::Eka) => "ः",
@@ -1796,6 +2368,16 @@ fn expected_adjective(adj: &str, gender: Linga, vachana: Vachana) -> Option<Stri
         (Linga::Neuter, Vachana::Bahu) => "ानि",
     };
     Some(format!("{}{}", family, ending))
+}
+
+/// The genders and numbers a comparison adjective's form agrees with
+/// (`न्यूनः`: masculine singular; `समे`: feminine or neuter dual).
+fn adjective_agreements(adj: &str) -> Vec<(Linga, Vachana)> {
+    let Some(family) = ["सदृश", "अधिक", "न्यून", "रिक्त", "सम"].into_iter().find(|s| adj.starts_with(s)) else { return Vec::new() };
+    let all = [Linga::Masculine, Linga::Feminine, Linga::Neuter]
+        .into_iter()
+        .flat_map(|g| [Vachana::Eka, Vachana::Dvi, Vachana::Bahu].into_iter().map(move |v| (g, v)));
+    all.filter(|(g, v)| expected_adjective(family, *g, *v).as_deref() == Some(adj)).collect()
 }
 
 /// The pronoun of the same case as `p` (instrumental `इत्यनेन`… or ablative

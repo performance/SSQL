@@ -1048,7 +1048,10 @@ IMPORTER_ROUNDTRIP_SQL = [
     "SELECT MAX(price + 1) FROM books",
     "SELECT SUM(price / 2) FROM books",
     # A quotient as divisor.
-    "SELECT price / (publication_year / 2) FROM books",
+    "SELECT price / (price / 2) FROM books",
+    # Two whole numbers divide to a whole number in SQL: `पूर्णलब्धिः`
+    # (internal issue 0029).
+    "SELECT publication_year / 2 FROM books",
     # A negative constant is `-५`; a negative column follows `ऋणात्मक`.
     "SELECT title FROM books WHERE price > -5",
     "SELECT -price FROM books",

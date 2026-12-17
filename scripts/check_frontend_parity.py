@@ -5,7 +5,8 @@ Python binding.
 
 Cases: every example query with its project's schema.सं, every tutorial SSQL
 block, every quiz solution and exercise solution, every featured playground
-example, and a set of statements that must be rejected. Each case is compiled
+example, every quick-reference example, the home page's hero, and a set of
+statements that must be rejected. Each case is compiled
 by all three front-ends, in both dialects, with a fresh compiler per case; any
 difference in accept/reject or in the SQL text fails.
 
@@ -15,6 +16,7 @@ Usage: uv run python3 scripts/check_frontend_parity.py
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -49,6 +51,13 @@ MUST_REJECT = [
     "पुस्तकेभ्यः शीर्षकम् चियताम् ।",           # removed SELECT synonym
     "पुस्तकेषु सर्वत्र मूल्यम् ६० इति नवीक्रियताम् ।",  # removed UPDATE synonym
     "पुस्तकेषु मूल्यम् ६० इति परिवर्त्यताम् ।",         # UPDATE with neither a filter nor सर्वत्र
+    "पुस्तकेभ्यः भाषा २० इत्यस्याः अधिका अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।",  # text compared with a number (0020)
+    "विक्रयणेभ्यः विक्रयणदिनाङ्कः \"15-06-2023\" इत्यस्मात् अधिकः अस्ति इति नियमेन सङ्ख्या आह्रियताम् ।",  # a date written day first (0030)
+    "पुस्तकेषु भाषा \"Sanskrit\" इत्यनया समा अस्ति इति नियमेन मूल्यम् \"पञ्चविंशतिः\" इति परिवर्त्यताम् ।",  # text written to a number (0020)
+    "पुस्तकेभ्यः लेखकसङ्ख्या यत् लेखकेभ्यः नाम \"K%\" इत्यनेन सदृशम् अस्ति इति नियमेन लेखकसङ्ख्या आह्रियताम् इति इत्यासु अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।",  # enclosing row named alone in a subquery (0021)
+    "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः भाषा पुस्तकस्य भाषा इत्यनया समा अस्ति इति नियमेन मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।",  # genitive with two readings (0021)
+    "विक्रयणेभ्यः विक्रयणवस्तुभिः सह विक्रयणवस्तुनः विक्रयणसङ्ख्या विक्रयणस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन विक्रयणस्य सकलमूल्यस्य योगः आह्रियताम् ।",  # a sum over a join that repeats each sale (0026)
+    "पुस्तकेभ्यः लेखकैः सह पुस्तकस्य प्रकाशकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन पुस्तकस्य शीर्षकम् च लेखकस्य नाम च आह्रियेताम् ।",  # a join key of another table (0032)
 ]
 
 
@@ -100,6 +109,19 @@ def teaching_cases() -> list[tuple[str, Path, str]]:
     app_js = (REPO / "website" / "app.js").read_text(encoding="utf-8")
     for key, src in re.findall(r"\n  ([a-z_]+): \{.*?\bssql:\s*`([^`]*)`", app_js, flags=re.S):
         cases.append((f"featured example {key}", BOOKSTORE_SCHEMA, src))
+    # The quick reference's examples (check_quick_reference.py also runs
+    # each on the seeded bookstore; a PostgreSQL-only one is refused on SQLite
+    # by every front-end alike) and the home page's hero.
+    sys.path.insert(0, str(REPO / "scripts"))
+    import check_quick_reference  # noqa: E402
+
+    reference = REPO / "docs" / "reference" / "quick-reference.md"
+    for _title, _forms, examples in check_quick_reference.blocks(reference.read_text(encoding="utf-8")):
+        for line, src, _sql, _span in examples:
+            cases.append((f"quick-reference.md:{line}", BOOKSTORE_SCHEMA, src))
+    index_html = (REPO / "website" / "index.html").read_text(encoding="utf-8")
+    hero = re.search(r'<pre class="hero-code"><code>(.*?)</code></pre>', index_html, flags=re.S)
+    cases.append(("website hero", BOOKSTORE_SCHEMA, html.unescape(re.sub(r"<[^>]+>", "", hero.group(1)))))
     for i, src in enumerate(MUST_REJECT, 1):
         cases.append((f"must-reject {i}", BOOKSTORE_SCHEMA, src))
     return cases
@@ -157,7 +179,7 @@ def main() -> int:
         py_ok, py_sql = compile_python(schema, source, dialect)
         if label in reject_labels and cli_ok:
             failures.append(f"[{dialect}] {label}: the CLI accepted a statement that must be rejected")
-        is_teaching = not label.startswith(("must-reject", "examples/"))
+        is_teaching = not label.startswith(("must-reject", "examples/", "quick-reference.md"))
         if is_teaching and not cli_ok and label not in EXPECTED_TO_FAIL:
             failures.append(f"[{dialect}] {label}: teaching material does not compile")
         if label in EXPECTED_TO_FAIL and cli_ok:

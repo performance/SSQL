@@ -816,6 +816,35 @@ impl<'a> AstCodeGen<'a> {
             }
         }
 
+        // An attribute the subquery's own tables lack, but an enclosing
+        // query's table has, is that row's: named with its genitive
+        // (`पुस्तकस्य लेखकसङ्ख्या`), as a join names it. Named alone, it was
+        // silently the outer row's (internal issue 0021, rule A+).
+        if !self.active_query_tables.is_empty() && !self.outer_query_tables.is_empty() {
+            for candidate in [ident.text.as_str(), ident.pratipadika.as_str()] {
+                let owner = match self.schema.resolve_column_in_tables(candidate, &self.outer_query_tables) {
+                    ScopedColumn::Found((_, _, table)) => Some(table.to_string()),
+                    ScopedColumn::Ambiguous(tables) => tables.first().map(|t| t.to_string()),
+                    ScopedColumn::NotFound => None,
+                };
+                if let Some(owner) = owner {
+                    // The transformer has put the SQL name in `text`: show the word.
+                    let word = match self.schema.resolve_column_in_tables(candidate, &[owner.clone()]) {
+                        ScopedColumn::Found((sql_name, _, _)) => self.column_word(&owner, sql_name),
+                        _ => ident.text.clone(),
+                    };
+                    return Err(Diagnostic::OuterRowNotNamed {
+                        qualified: self.row_genitive(&owner).map(|g| format!("{} {}", g, word)),
+                        word,
+                        owner,
+                        reads: self.active_query_tables.clone(),
+                        location: Location::tokens(ident.span),
+                    }
+                    .into());
+                }
+            }
+        }
+
         // Outside the query's own tables the column may only come from an
         // enclosing query's (a correlated subquery); a whole-schema match on
         // some other table used to be taken, so a CTE's unselected column
@@ -1061,7 +1090,18 @@ impl<'a> AstCodeGen<'a> {
                 if let Expression::Identifier(ident) = object.as_ref() {
                     // RESOLVE TABLE REFERENCE USING STEM FOR ALIAS LOOKUP
                     let table_stem = self.resolve_table_stem(ident);
-                    
+
+                    // A subquery reading the table the enclosing query reads:
+                    // its genitive could name either row (0021).
+                    if self.active_query_tables.contains(&table_stem) && self.outer_query_tables.contains(&table_stem) {
+                        return Err(Diagnostic::OuterRowTwoReadings {
+                            qualifier: self.row_genitive(&table_stem).unwrap_or_else(|| ident.text.clone()),
+                            table: table_stem.clone(),
+                            location: Location::tokens(ident.span),
+                        }
+                        .into());
+                    }
+
                     if let Some(alias) = self.table_aliases.get(&table_stem) {
                          // The qualifier names the one table the column is
                          // of (`सुलभस्य मूल्यम्`); a whole-schema match on

@@ -131,6 +131,28 @@ const CASES: &[Case] = &[
     Case { name: "comment_block_refused", ssql: "/* टिप्पणी */ पुस्तकेभ्यः शीर्षकम् आह्रियताम् ।", expect: Rejects("a comment is `//`") },
     Case { name: "latin_digit_inside_a_word", ssql: "पुस्तकेभ्यः शीर्षकम् शीर्षक1 इति आख्या आह्रियताम् ।", expect: Rejects("contains a Latin digit") },
     Case { name: "devanagari_numeral_inside_a_word", ssql: "पुस्तकेभ्यः शीर्षकम् शीर्षकः१ इति आख्या आह्रियताम् ।", expect: Rejects("a name holds no numerals") },
+    // Kinds of value (internal issues 0020, 0030).
+    Case { name: "text_compared_with_number", ssql: "पुस्तकेभ्यः भाषा २० इत्यस्याः अधिका अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("is text and `२०` is a number: a comparison is between values of one kind") },
+    Case { name: "number_compared_with_text", ssql: "पुस्तकेभ्यः मूल्यम् \"20\" इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("is a number and `\"20\"` is text") },
+    Case { name: "date_compared_with_number", ssql: "विक्रयणेभ्यः विक्रयणदिनाङ्कः २०२३ इत्यस्मात् अधिकः अस्ति इति नियमेन सङ्ख्या आह्रियताम् ।", expect: Rejects("is a date and `२०२३` is a number") },
+    Case { name: "date_constant_day_first", ssql: "विक्रयणेभ्यः विक्रयणदिनाङ्कः \"15-06-2023\" इत्यस्मात् अधिकः अस्ति इति नियमेन सङ्ख्या आह्रियताम् ।", expect: Rejects("a date is written year-month-day: `\"2023-06-15\"`") },
+    Case { name: "date_constant_not_a_day", ssql: "विक्रयणेभ्यः विक्रयणदिनाङ्कः \"2023-02-30\" इत्यस्मात् अधिकः अस्ति इति नियमेन सङ्ख्या आह्रियताम् ।", expect: Rejects("a date is written year-month-day, as") },
+    Case { name: "date_constant_year_first", ssql: "विक्रयणेभ्यः विक्रयणदिनाङ्कः \"2023-06-15\" इत्यस्मात् अधिकः अस्ति इति नियमेन सङ्ख्या आह्रियताम् ।", expect: Compiles("t1.sale_date > '2023-06-15'") },
+    Case { name: "arithmetic_on_text", ssql: "पुस्तकेभ्यः शीर्षकम् च २ च इत्यनयोः योगः आह्रियताम् ।", expect: Rejects("is text: arithmetic is of numbers") },
+    Case { name: "pattern_on_a_number", ssql: "पुस्तकेभ्यः मूल्यम् \"1%\" इत्यनेन सदृशम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("is a number: `सदृश-` matches a pattern in text") },
+    Case { name: "insert_text_into_a_number", ssql: "पुस्तकेषु अङ्कः \"978-0-00-000000-1\" इति च शीर्षकम् \"नवग्रन्थः\" इति च मूल्यम् \"त्रिंशत्\" इति च निवेश्यन्ताम् ।", expect: Rejects("holds a number and `\"त्रिंशत्\"` is text: the value written to a column is of the column's kind") },
+    Case { name: "update_text_into_a_number", ssql: "पुस्तकेषु भाषा \"Sanskrit\" इत्यनया समा अस्ति इति नियमेन मूल्यम् \"पञ्चविंशतिः\" इति परिवर्त्यताम् ।", expect: Rejects("the value written to a column is of the column's kind") },
+    Case { name: "union_of_text_and_number", ssql: "ग्राहकेभ्यः सदस्यतास्तरः आह्रियताम् च वस्तुसूचीभ्यः भण्डारः आह्रियताम् च इत्यनयोः सङ्गमः आह्रियताम् ।", expect: Rejects("column 1 of the queries a set operation combines is text in the first and a number in this one") },
+    // Silent mistakes found by the 2026-12-17 study (internal issues 0025-0033).
+    Case { name: "range_bounds_reversed", ssql: "पुस्तकेभ्यः मूल्यम् ३० च १० च इत्यनयोः मध्ये अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("runs from the larger bound to the smaller, so it holds no value: a range names its smaller bound first, `१० च ३० च इत्यनयोः मध्ये`") },
+    Case { name: "range_bounds_in_order", ssql: "पुस्तकेभ्यः मूल्यम् १० च ३० च इत्यनयोः मध्ये अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("BETWEEN 10 AND 30") },
+    // The slip may be the column: the message names the columns that agree with the adjective as written (0024).
+    Case { name: "adjective_names_the_columns_it_agrees_with", ssql: "वस्तुसूचीभ्यः विक्रयणवस्तुभिः सह वस्तुसूच्याः पुस्तकसङ्ख्या विक्रयणवस्तुनः पुस्तकसङ्ख्या इत्यनया समा अस्ति इति मेलनेन विक्रयणवस्तुनः परिमाणम् ५ इत्यस्मात् न्यूनः अस्ति इति नियमेन वस्तुसूच्याः पुस्तकसङ्ख्या आह्रियताम् ।", expect: Rejects("write `न्यूनम्`. If another column was meant, this one agrees with `न्यूनः`: `वस्तुसूच्याः भण्डारः`") },
+    Case { name: "pattern_compared_with_equals", ssql: "पुस्तकेभ्यः शीर्षकम् \"The%\" इत्यनेन समम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("holds `%`, which stands for any text in a pattern") },
+    Case { name: "outer_join_undone_by_the_rule", ssql: "पुस्तकेभ्यः समीक्षाभिः सह समीक्षायाः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति इति वाममेलनेन समीक्षायाः मूल्याङ्कनम् ४ इत्यस्मात् न्यूनम् नास्ति इति नियमेन पुस्तकस्य शीर्षकम् च समीक्षायाः मूल्याङ्कनम् च आह्रियेताम् ।", expect: Rejects("which a row left unmatched by the `वाममेलनेन` lacks, so the rule keeps only matched rows") },
+    Case { name: "outer_join_test_in_its_rule", ssql: "पुस्तकेभ्यः समीक्षाभिः सह समीक्षायाः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति च समीक्षायाः मूल्याङ्कनम् ४ इत्यस्मात् न्यूनम् नास्ति च इति वाममेलनेन पुस्तकस्य शीर्षकम् च समीक्षायाः मूल्याङ्कनम् च आह्रियेताम् ।", expect: Compiles("LEFT JOIN reviews t2 ON (t2.book_id = t1.id AND t2.rating >= 4)") },
+    Case { name: "outer_join_emptiness_test", ssql: "पुस्तकेभ्यः समीक्षाभिः सह समीक्षायाः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति इति वाममेलनेन समीक्षायाः मूल्याङ्कनम् रिक्तम् अस्ति इति नियमेन पुस्तकस्य शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t2.rating IS NULL") },
+    Case { name: "quotient_is_exact", ssql: "विक्रयणवस्तुभ्यः परिमाणम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("CAST(t1.quantity AS REAL) / 2") },
     Case { name: "denied_word_condition", ssql: "पुस्तकेभ्यः शर्तः आह्रियताम् ।", expect: Rejects("शर्त") },
     Case { name: "distinct_feminine", ssql: "पुस्तकेभ्यः विशिष्टायाः भाषायाः गणना आह्रियताम् ।", expect: Compiles("COUNT(DISTINCT t1.language)") },
     Case { name: "distinct_neuter", ssql: "पुस्तकेभ्यः विशिष्टस्य मूल्यस्य गणना आह्रियताम् ।", expect: Compiles("COUNT(DISTINCT t1.price)") },
@@ -156,6 +178,27 @@ const CASES: &[Case] = &[
     Case { name: "subquery_value_grouped_rejected", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः भाषा इति समूहेन मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("a query used as a value must give one value, but this one is grouped") },
     Case { name: "subquery_value_rows_rejected", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः मूल्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("gives a row for each row it reads") },
     Case { name: "subquery_value_aggregate", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("t1.price > (SELECT AVG(t2.price) FROM books t2)") },
+    // Inside a subquery, the enclosing row is named with its genitive; a
+    // bare name is the subquery's own (internal issue 0021, rule A+).
+    Case { name: "outer_row_named_alone", ssql: "पुस्तकेभ्यः लेखकसङ्ख्या यत् लेखकेभ्यः नाम \"K%\" इत्यनेन सदृशम् अस्ति इति नियमेन लेखकसङ्ख्या आह्रियताम् इति इत्यासु अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("is a column of `पुस्तक`, which the enclosing query reads; this subquery reads `लेखक`. A subquery names the enclosing query's row with its genitive: `पुस्तकस्य लेखकसङ्ख्या`") },
+    Case { name: "outer_row_named_with_its_genitive", ssql: "पुस्तकेभ्यः यत् लेखकेभ्यः लेखकस्य सङ्ख्या पुस्तकस्य लेखकसङ्ख्या इत्यनया समा अस्ति इति नियमेन सर्वम् आह्रियताम् इति विद्यते इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("EXISTS (SELECT * FROM authors t2 WHERE t2.id = t1.author_id)") },
+    Case { name: "outer_row_of_the_same_table", ssql: "पुस्तकेभ्यः मूल्यम् यत् पुस्तकेभ्यः भाषा पुस्तकस्य भाषा इत्यनया समा अस्ति इति नियमेन मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("could name a row of `पुस्तक` in this subquery or in the enclosing query, since both read `पुस्तक`") },
+    Case { name: "outer_row_of_the_same_table_named", ssql: "ग्रन्थाः इति आख्या ग्रन्थ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् च भाषा च मूल्यम् च आह्रियन्ताम् । ग्रन्थेभ्यः मूल्यम् यत् पुस्तकेभ्यः भाषा ग्रन्थस्य भाषा इत्यनया समा अस्ति इति नियमेन मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t2.price > (SELECT AVG(t3.price) FROM books t3 WHERE t3.language = t2.language)") },
+    // A subquery reads the table it names, also under a named query made from it.
+    Case { name: "subquery_reads_its_own_table_under_a_named_query", ssql: "सस्तानि इति आख्या सस्त इति नपुंसकलिङ्गम् बहुवचनम् पुस्तकेभ्यः मूल्यम् २० इत्यस्मात् न्यूनम् अस्ति इति नियमेन शीर्षकम् च मूल्यम् च आह्रियेताम् । सस्तेभ्यः मूल्यम् यत् पुस्तकेभ्यः मूल्यस्य माध्यम् आह्रियताम् इति इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t2.price > (SELECT AVG(t3.price) FROM books t3)") },
+    // Slips whose parse error pointed elsewhere (internal issue 0023).
+    Case { name: "list_item_without_cha", ssql: "पुस्तकेभ्यः शीर्षकम् च मूल्यम् भाषा च आह्रियन्ताम् ।", expect: Rejects("`मूल्यम्` and `भाषा` at byte offset 85 follow each other with nothing between them: every item of a `च` list takes its own `च`, the last one too: `मूल्यम् च भाषा च`") },
+    Case { name: "join_without_its_rule", ssql: "पुस्तकेभ्यः लेखकैः सह पुस्तकस्य शीर्षकम् च लेखकस्य नाम च आह्रियेताम् ।", expect: Rejects("the join with `लेखकैः` at byte offset 34 states how its rows meet, and ends with its join word") },
+    Case { name: "two_tables_to_read_from", ssql: "पुस्तकेभ्यः लेखकेभ्यः पुस्तकस्य शीर्षकम् च लेखकस्य नाम च आह्रियेताम् ।", expect: Rejects("both name a table to read from, and a sentence reads from one table: join the second with `लेखकैः सह … इति मेलनेन`") },
+    Case { name: "empty_compared_with_a_pronoun", ssql: "विक्रयणेभ्यः विक्रयाधिकारिसङ्ख्या रिक्ता इत्यनया समा अस्ति इति नियमेन सङ्ख्या आह्रियताम् ।", expect: Rejects("an empty value is said with `रिक्त-`, agreeing with the attribute, and `अस्ति` or `नास्ति`: `विक्रयाधिकारिसङ्ख्या रिक्ता अस्ति`") },
+    Case { name: "misplaced_group_one_message", ssql: "पुस्तकेभ्यः भाषा \"Sanskrit\" इत्यनया समा अस्ति वा यत् भाषा \"Hindi\" इत्यनया समा अस्ति वा मूल्यम् २० इत्यस्मात् न्यूनम् अस्ति च इति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("a list mixes `च` (and) with `वा` (or)") },
+    // A join that repeats each source row: its sum counts them again (0026, rule F).
+    Case { name: "fan_out_sum_refused", ssql: "विक्रयणेभ्यः विक्रयणवस्तुभिः सह विक्रयणवस्तुनः विक्रयणसङ्ख्या विक्रयणस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन विक्रयणस्य सकलमूल्यस्य योगः आह्रियताम् ।", expect: Rejects("`विक्रयणस्य सकलमूल्यस्य योगः` at byte offset 337 counts each row of `विक्रयण` once for every row of `विक्रयणवस्तु` joined to it") },
+    Case { name: "fan_out_largest_kept", ssql: "विक्रयणेभ्यः विक्रयणवस्तुभिः सह विक्रयणवस्तुनः विक्रयणसङ्ख्या विक्रयणस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन विक्रयणस्य सकलमूल्यस्य महत्तमम् आह्रियताम् ।", expect: Compiles("SELECT MAX(t1.total_amount)") },
+    Case { name: "fan_out_joined_side_summed", ssql: "विक्रयणेभ्यः विक्रयणवस्तुभिः सह विक्रयणवस्तुनः विक्रयणसङ्ख्या विक्रयणस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन विक्रयणवस्तुनः परिमाणस्य योगः आह्रियताम् ।", expect: Compiles("SELECT SUM(t2.quantity)") },
+    Case { name: "lookup_join_sum_kept", ssql: "विक्रयणवस्तुभ्यः पुस्तकैः सह विक्रयणवस्तुनः पुस्तकसङ्ख्या पुस्तकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन पुस्तकस्य मूल्यस्य योगः आह्रियताम् ।", expect: Compiles("SELECT SUM(t2.price)") },
+    // A join key compared with an attribute that names another table (0032, rule K).
+    Case { name: "join_key_of_another_table", ssql: "पुस्तकेभ्यः लेखकैः सह पुस्तकस्य प्रकाशकसङ्ख्या लेखकस्य सङ्ख्या इत्यनया समा अस्ति इति मेलनेन पुस्तकस्य शीर्षकम् च लेखकस्य नाम च आह्रियेताम् ।", expect: Rejects("`पुस्तकस्य प्रकाशकसङ्ख्या` at byte offset 88 names a `प्रकाशक`, and is compared with `लेखकस्य सङ्ख्या`, the key of `लेखक`") },
     // A plural ablative is never a genitive, so it cannot qualify a column.
     Case { name: "plural_ablative_is_not_a_qualifier", ssql: "पुस्तकेभ्यः आपणेभ्यः नाम आह्रियताम् ।", expect: Rejects("a column's table is named in the genitive singular (`आपणस्य नाम`); the plural ablative names only the table read from") },
     // --- DELETE: filtered, or explicitly everything ---
@@ -192,7 +235,7 @@ const CASES: &[Case] = &[
     Case { name: "in_list_three_values_dual_rejected", ssql: "पुस्तकेभ्यः मूल्यम् १ च २ च ३ च इत्यनयोः अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("the list has 3 values, so its pronoun is the locative `इत्येषु`") },
     Case { name: "two_operands_plural_rejected", ssql: "पुस्तकेभ्यः मूल्यम् च ५० च इत्येषाम् योगः आह्रियताम् ।", expect: Rejects("two operands take the dual pronoun `इत्यनयोः`") },
     // The object of a gerund is accusative (a masculine column shows it).
-    Case { name: "division_object_accusative", ssql: "वस्तुसूचीभ्यः भण्डारम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT t1.quantity / 2 FROM inventory t1") },
+    Case { name: "division_object_accusative", ssql: "वस्तुसूचीभ्यः भण्डारम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST(t1.quantity AS REAL) / 2 FROM inventory t1") },
     Case { name: "division_object_nominative_rejected", ssql: "वस्तुसूचीभ्यः भण्डारः २ विभज्य लब्धम् आह्रियताम् ।", expect: Rejects("write `भण्डारम्`, not `भण्डारः`") },
     // A date part has its noun's gender: मासः is masculine.
     Case { name: "date_part_agreement", ssql: "समीक्षाभ्यः समीक्षायाः समीक्षादिनाङ्कस्य मासः ९ इत्यनेन समम् अस्ति इति नियमेन मूल्याङ्कनम् आह्रियताम् ।", expect: Rejects("Grammar error") },
@@ -220,10 +263,10 @@ const CASES: &[Case] = &[
     Case { name: "sum_as_subtrahend", ssql: "पुस्तकेभ्यः मूल्यात् मूल्यम् च २ च इत्यनयोः योगम् विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT t1.price - (t1.price + 2) FROM books t1") },
     Case { name: "subtrahend_list", ssql: "पुस्तकेभ्यः मूल्यात् प्रकाशनवर्षम् च १ च विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT t1.price - t1.publication_year - 1 FROM books t1") },
     Case { name: "subtraction_chain", ssql: "पुस्तकेभ्यः मूल्यात् प्रकाशनवर्षम् विशोध्य अवशिष्टात् १ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT t1.price - t1.publication_year - 1 FROM books t1") },
-    Case { name: "sum_as_dividend", ssql: "पुस्तकेभ्यः मूल्यम् च प्रकाशनवर्षम् च इत्यनयोः योगम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT (t1.price + t1.publication_year) / 2 FROM books t1") },
-    Case { name: "sum_as_divisor", ssql: "पुस्तकेभ्यः मूल्यम् प्रकाशनवर्षम् च १ च इत्यनयोः योगेन विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT t1.price / (t1.publication_year + 1) FROM books t1") },
-    Case { name: "remainder_as_dividend", ssql: "पुस्तकेभ्यः मूल्यात् ५ विशोध्य अवशिष्टम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT (t1.price - 5) / 2 FROM books t1") },
-    Case { name: "division_chain", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धम् ३ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT t1.price / 2 / 3 FROM books t1") },
+    Case { name: "sum_as_dividend", ssql: "पुस्तकेभ्यः मूल्यम् च प्रकाशनवर्षम् च इत्यनयोः योगम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST((t1.price + t1.publication_year) AS REAL) / 2 FROM books t1") },
+    Case { name: "sum_as_divisor", ssql: "पुस्तकेभ्यः मूल्यम् प्रकाशनवर्षम् च १ च इत्यनयोः योगेन विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST(t1.price AS REAL) / (t1.publication_year + 1) FROM books t1") },
+    Case { name: "remainder_as_dividend", ssql: "पुस्तकेभ्यः मूल्यात् ५ विशोध्य अवशिष्टम् २ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST((t1.price - 5) AS REAL) / 2 FROM books t1") },
+    Case { name: "division_chain", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धम् ३ विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST(t1.price AS REAL) / 2 / 3 FROM books t1") },
     Case { name: "subtrahend_list_needs_last_cha", ssql: "पुस्तकेभ्यः मूल्यात् प्रकाशनवर्षम् च १ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Rejects("add `च` after `१`") },
     // A column is read in its declared (singular) number; the genitive
     // plural is its aggregate's argument (expert review, final).
@@ -247,7 +290,7 @@ const CASES: &[Case] = &[
     // A CTE's columns are those it selects; another table's is an error.
     Case { name: "cte_unselected_column_rejected", ssql: "सुलभाः इति आख्या सुलभ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । सुलभेभ्यः मूल्यम् आह्रियताम् ।", expect: Rejects("is a column of `पुस्तक`, which this statement does not read (it reads `सुलभ`)") },
     Case { name: "cte_qualified_unselected_column_rejected", ssql: "सुलभाः इति आख्या सुलभ इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः शीर्षकम् आह्रियताम् । सुलभेभ्यः सुलभस्य मूल्यम् आह्रियताम् ।", expect: Rejects("is not a column of `सुलभ`; it is a column of `पुस्तक`") },
-    Case { name: "quotient_as_minuend", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धात् ५ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT t1.price / 2 - 5 FROM books t1") },
+    Case { name: "quotient_as_minuend", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धात् ५ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT CAST(t1.price AS REAL) / 2 - 5 FROM books t1") },
     Case { name: "remainder_as_subtrahend", ssql: "पुस्तकेभ्यः मूल्यात् यत् प्रकाशनवर्षात् १ विशोध्य अवशिष्टम् इति इतीदम् विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("SELECT t1.price - (t1.publication_year - 1) FROM books t1") },
     // `इतीमम्` and `इतीमाम्` are gone: what has an accusative of its own takes it,
     // so only `इतीदम्` remains, and a group around anything else is redundant.
@@ -267,18 +310,18 @@ const CASES: &[Case] = &[
     Case { name: "remainder_genitive_of_aggregate", ssql: "पुस्तकेभ्यः मूल्यात् १ विशोध्य अवशिष्टस्य योगः आह्रियताम् ।", expect: Compiles("SELECT SUM(t1.price - 1) FROM books t1") },
     Case { name: "sum_genitive_of_aggregate", ssql: "पुस्तकेभ्यः मूल्यम् च २ च इत्यनयोः योगस्य माध्यम् आह्रियताम् ।", expect: Compiles("AVG(t1.price + 2)") },
     Case { name: "product_genitive_of_aggregate", ssql: "पुस्तकेभ्यः मूल्यम् च २ च इत्यनयोः गुणनस्य योगः आह्रियताम् ।", expect: Compiles("SUM(t1.price * 2)") },
-    Case { name: "quotient_genitive_of_aggregate", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धस्य योगः आह्रियताम् ।", expect: Compiles("SUM(t1.price / 2") },
-    Case { name: "quotient_genitive_of_function", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धस्य निरपेक्षमानम् आह्रियताम् ।", expect: Compiles("abs(t1.price / 2") },
+    Case { name: "quotient_genitive_of_aggregate", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धस्य योगः आह्रियताम् ।", expect: Compiles("SELECT SUM(CAST(t1.price AS REAL) / 2) FROM books t1") },
+    Case { name: "quotient_genitive_of_function", ssql: "पुस्तकेभ्यः मूल्यम् २ विभज्य लब्धस्य निरपेक्षमानम् आह्रियताम् ।", expect: Compiles("SELECT abs(CAST(t1.price AS REAL) / 2) FROM books t1") },
     Case { name: "genitive_result_takes_no_pronoun", ssql: "पुस्तकेभ्यः मूल्यात् १ विशोध्य अवशिष्टस्य इत्यस्य योगः आह्रियताम् ।", expect: Rejects("a result in the genitive is an aggregate's argument as it stands, with no pronoun") },
     Case { name: "nominative_result_keeps_pronoun", ssql: "पुस्तकेभ्यः मूल्यात् १ विशोध्य अवशिष्टम् इत्यस्य योगः आह्रियताम् ।", expect: Compiles("SELECT SUM(t1.price - 1) FROM books t1") },
     // An aggregate is an operand by its noun's case, with or without a window.
     Case { name: "aggregates_as_minuend_and_subtrahend", ssql: "पुस्तकेभ्यः भाषा इति समूहेन भाषा च मूल्यस्य महत्तमात् मूल्यस्य लघुतमम् विशोध्य अवशिष्टम् च आह्रियेताम् ।", expect: Compiles("MAX(t1.price) - MIN(t1.price)") },
-    Case { name: "aggregates_as_dividend_and_divisor", ssql: "पुस्तकेभ्यः मूल्यस्य योगम् पङ्क्तीनाम् गणनया विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SUM(t1.price) / COUNT(*)") },
+    Case { name: "aggregates_as_dividend_and_divisor", ssql: "पुस्तकेभ्यः मूल्यस्य योगम् पङ्क्तीनाम् गणनया विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST(SUM(t1.price) AS REAL) / COUNT(*) FROM books t1") },
     Case { name: "count_distinct_as_divisor", ssql: "पुस्तकेभ्यः मूल्यस्य योगम् विशिष्टायाः भाषायाः गणनया विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("COUNT(DISTINCT t1.language)") },
     Case { name: "count_as_minuend", ssql: "पुस्तकेभ्यः पङ्क्तीनाम् गणनायाः १ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("COUNT(*) - 1") },
     Case { name: "windowed_aggregate_as_subtrahend", ssql: "पुस्तकेभ्यः मूल्यात् मूल्यस्य माध्यम् यत्र भाषायाः आधारेण विभाजनम् विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("t1.price - AVG(t1.price) OVER (PARTITION BY t1.language)") },
     Case { name: "aggregate_subtrahend_in_a_filter_rejected", ssql: "पुस्तकेभ्यः मूल्यात् मूल्यस्य माध्यम् विशोध्य अवशिष्टम् १ इत्यस्मात् अधिकम् अस्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Rejects("Grammar error: an aggregate is computed per group, after the row filter (`… इति नियमेन`) has run, so it cannot be in it; a condition on an aggregate is the group filter `… इति समूहनियमेन`") },
-    Case { name: "quotient_as_divisor", ssql: "पुस्तकेभ्यः मूल्यम् प्रकाशनवर्षम् २ विभज्य लब्धेन विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("t1.price / (t1.publication_year / 2") },
+    Case { name: "quotient_as_divisor", ssql: "पुस्तकेभ्यः मूल्यम् प्रकाशनवर्षम् २ विभज्य लब्धेन विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST(t1.price AS REAL) / (CAST(t1.publication_year AS REAL) / 2) FROM books t1") },
     // A function's further operand is an instrumental agreeing with the first.
     Case { name: "function_operand_pronoun_gender", ssql: "पुस्तकेभ्यः मूल्यस्य २ इत्यनया पूर्णलब्धिः आह्रियताम् ।", expect: Rejects("`इत्यनया` must agree with the column, which is neuter singular [नपुंसकलिङ्गम्, एकवचनम्]: write `इत्यनेन`") },
     Case { name: "function_operand_feminine", ssql: "पुस्तकेभ्यः सङ्ख्यायाः ३ इत्यनया शेषः आह्रियताम् ।", expect: Compiles("mod(t1.id, 3)") },
@@ -304,7 +347,7 @@ const CASES: &[Case] = &[
     Case { name: "subtrahend_list_with_a_sum", ssql: "पुस्तकेभ्यः मूल्यात् प्रकाशनवर्षम् च मूल्यम् च २ च इत्यनयोः योगम् च विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("t1.price - t1.publication_year - (t1.price + 2)") },
     // A function of several operands over an aggregate or arithmetic result.
     Case { name: "round_of_an_average", ssql: "पुस्तकेभ्यः मूल्यस्य माध्यस्य २ इत्यनेन सन्निकटनम् आह्रियताम् ।", expect: Compiles("round(AVG(t1.price), 2)") },
-    Case { name: "round_of_a_quotient", ssql: "पुस्तकेभ्यः मूल्यम् ३ विभज्य लब्धस्य २ इत्यनेन सन्निकटनम् आह्रियताम् ।", expect: Compiles("round(t1.price / 3") },
+    Case { name: "round_of_a_quotient", ssql: "पुस्तकेभ्यः मूल्यम् ३ विभज्य लब्धस्य २ इत्यनेन सन्निकटनम् आह्रियताम् ।", expect: Compiles("SELECT round(CAST(t1.price AS REAL) / 3, 2) FROM books t1") },
     Case { name: "window_key_of_an_aggregate_unaffected", ssql: "पुस्तकेभ्यः भाषा इति समूहेन भाषा च श्रेणी यत्र मूल्यस्य योगस्य अनुसारम् अवरोहक्रमेण च आह्रियेताम् ।", expect: Compiles("RANK() OVER (ORDER BY SUM(t1.price) DESC") },
     // A date is no number.
     Case { name: "date_arithmetic_rejected", ssql: "विक्रयणेभ्यः विक्रयणदिनाङ्कः च ७ च इत्यनयोः योगः आह्रियताम् ।", expect: Rejects("arithmetic on a date") },
@@ -332,7 +375,7 @@ const CASES: &[Case] = &[
     Case { name: "negative_of_a_named_value_agrees", ssql: "सकलाः इति आख्या सकल इति पुंलिङ्गम् बहुवचनम् पुस्तकेभ्यः मूल्यम् च २ च इत्यनयोः योगः सकलमूल्यम् इति आख्या सकलमूल्य इति नपुंसकलिङ्गम् एकवचनम् आह्रियताम् । सकलेभ्यः ऋणात्मकः सकलमूल्यम् आह्रियताम् ।", expect: Rejects("write `ऋणात्मकम्`") },
     Case { name: "negative_minuend", ssql: "पुस्तकेभ्यः ऋणात्मकात् मूल्यात् ५ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("(-(t1.price)) - 5") },
     Case { name: "negative_subtrahend", ssql: "पुस्तकेभ्यः मूल्यात् ऋणात्मकम् प्रकाशनवर्षम् विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Compiles("t1.price - (-(t1.publication_year))") },
-    Case { name: "negative_divisor", ssql: "पुस्तकेभ्यः मूल्यम् ऋणात्मकेन प्रकाशनवर्षेण विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("t1.price / (-(t1.publication_year))") },
+    Case { name: "negative_divisor", ssql: "पुस्तकेभ्यः मूल्यम् ऋणात्मकेन प्रकाशनवर्षेण विभज्य लब्धम् आह्रियताम् ।", expect: Compiles("SELECT CAST(t1.price AS REAL) / (-(t1.publication_year)) FROM books t1") },
     Case { name: "negative_wrong_gender", ssql: "पुस्तकेभ्यः ऋणात्मकः मूल्यम् आह्रियताम् ।", expect: Rejects("write `ऋणात्मकम्`") },
     Case { name: "negative_wrong_gender_feminine", ssql: "पुस्तकेभ्यः ऋणात्मकम् लेखकसङ्ख्या आह्रियताम् ।", expect: Rejects("write `ऋणात्मिका`") },
     Case { name: "negative_wrong_case", ssql: "पुस्तकेभ्यः ऋणात्मकम् मूल्यात् ५ विशोध्य अवशिष्टम् आह्रियताम् ।", expect: Rejects("write `ऋणात्मकात्`") },
@@ -427,7 +470,7 @@ const CASES: &[Case] = &[
     Case { name: "not_between", ssql: "पुस्तकेभ्यः मूल्यम् २० च ५० च इत्यनयोः मध्ये नास्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t1.price NOT BETWEEN 20 AND 50") },
     Case { name: "not_in", ssql: "पुस्तकेभ्यः भाषा \"English\" च \"Hindi\" च इत्यनयोः नास्ति इति नियमेन शीर्षकम् आह्रियताम् ।", expect: Compiles("WHERE t1.language NOT IN ('English', 'Hindi')") },
     // --- A grouped right operand keeps its grouping (integer division) ---
-    Case { name: "grouped_division_right_operand", ssql: "पुस्तकेभ्यः ३ च यत् प्रकाशनवर्षम् २ विभज्य लब्धम् इति च इत्यनयोः गुणनम् आह्रियताम् ।", expect: Compiles("3 * (t1.publication_year / 2)") },
+    Case { name: "grouped_division_right_operand", ssql: "पुस्तकेभ्यः ३ च यत् प्रकाशनवर्षम् २ विभज्य लब्धम् इति च इत्यनयोः गुणनम् आह्रियताम् ।", expect: Compiles("SELECT 3 * (CAST(t1.publication_year AS REAL) / 2) FROM books t1") },
     // --- A view whose query filters (it used to panic in codegen) ---
     Case { name: "create_view_with_filter", ssql: "महार्घाणि इति दृश्यम् \"pricey\" इति आख्या महार्घ इति नपुंसकलिङ्गम् बहुवचनम् रच्यताम् यत् पुस्तकेभ्यः भाषा \"x\" इत्यनया समा अस्ति इति नियमेन शीर्षकम् आह्रियताम् इति दृश्यम् ।", expect: Compiles("WHERE t1.language = 'x'") },
     // --- Pronouns are the इदम् forms; a list's pronoun agrees with the column (expert review Q2) ---
@@ -641,7 +684,7 @@ const PG_CASES: &[(&str, &str, &str)] = &[
     // One meaning on both dialects: text sorts by byte value, division by
     // zero is NULL, the current moment is UTC to the second.
     ("pg_text_sort_bytewise", "लेखकेभ्यः नाम आरोहः इति क्रमेण नाम आह्रियताम् ।", "ORDER BY t1.name COLLATE \"C\" ASC NULLS LAST"),
-    ("pg_division_by_zero_null", "पुस्तकेभ्यः मूल्यम् ० विभज्य लब्धम् आह्रियताम् ।", "t1.price / NULLIF(0, 0)"),
+    ("pg_division_by_zero_null", "पुस्तकेभ्यः मूल्यम् ० विभज्य लब्धम् आह्रियताम् ।", "CAST(t1.price AS DOUBLE PRECISION) / NULLIF(0, 0)"),
     ("pg_now_utc", "पुस्तकेभ्यः अद्यतनक्षणः आह्रियताम् ।", "date_trunc('second', now() AT TIME ZONE 'UTC')"),
     ("pg_weekday_number", "समीक्षाभ्यः समीक्षायाः समीक्षादिनाङ्कस्य वारः समीक्षावारः इति आख्या समीक्षावार इति पुंलिङ्गम् एकवचनम् आह्रियताम् ।", "CAST(EXTRACT(DOW FROM t1.review_date) AS INTEGER) AS समीक्षावारः"),
     ("pg_order_by_nulls_last", "पुस्तकेभ्यः पुस्तकस्य मूल्यम् अवरोहः इति क्रमेण शीर्षकम् आह्रियताम् ।", "ORDER BY t1.price DESC NULLS LAST"),
