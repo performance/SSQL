@@ -387,6 +387,26 @@ def test_hero_example_is_a_corpus_query_with_its_compiled_sql():
     assert hero_sql.strip() == body, "the hero's SQL is the compiler's output"
 
 
+def test_header_links_follow_the_page_and_the_page_ends_on_the_last():
+    """The header's links run in the order of the home page's parts, and the
+    one link to another page, the quick reference, comes last: the home
+    page ends with a link to it, so reading down the page and reading along
+    the header arrive at the same place."""
+    index_html = (REPO_ROOT / "website" / "index.html").read_text(encoding="utf-8")
+    nav = re.search(r'<nav class="site-nav".*?</nav>', index_html, re.S).group()
+    links = re.findall(r'<a href="([^"]+)"', nav)
+    assert links[-1] == "reference.html"
+    main = re.search(r"<main.*?</main>", index_html, re.S).group()
+    order = [m for m in re.findall(r'<section id="([^"]+)"', main) if f"#{m}" in links]
+    assert links[:-1] == [f"#{m}" for m in order]
+    last_section = main.rsplit("<section", 1)[1]
+    assert 'href="reference.html"' in last_section
+
+    reference_html = (REPO_ROOT / "website" / "reference.html").read_text(encoding="utf-8")
+    ref_nav = re.search(r'<nav class="site-nav".*?</nav>', reference_html, re.S).group()
+    assert re.findall(r'<a href="([^"]+)"', ref_nav)[-1] == "reference.html"
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 def test_header_stays_and_marks_where_the_reader_is(playground_server, page, width):
     """The header stays at the top as the page scrolls, and marks the link to
