@@ -358,7 +358,7 @@ def test_hero_simplicity_and_single_line_cqi_invariants():
     assert "hero-metrics" not in index_html
 
     # 2. Container-query inline sizing (cqi) + nowrap invariants for h1 and 3 CTA buttons
-    assert "<h1>Sanskrit Grammar for Relational Algebra</h1>" in index_html
+    assert "<h1>SSQL: SQL written in Samskrutam</h1>" in index_html
     assert "container-type: inline-size;" in styles_css
     assert "flex-wrap: nowrap;" in styles_css
     assert "@supports (font-size: 1cqi)" in styles_css
@@ -659,9 +659,10 @@ def test_quick_reference_pages_are_current_and_static():
         assert f'id="{reference_page.slug(heading)}"' in page, heading
     assert page.count('<figure class="example">') == markdown.count("```ssql")
 
-    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    # Each page keeps its date while its content is unchanged; a page edited
+    # without a rebuild would take a new date here, and fail.
     assert (website / "sitemap.xml").read_text(encoding="utf-8") == reference_page.sitemap_xml(
-        reference_page.release_date(changelog))
+        website), "run website/build_site.py"
     assert (website / "robots.txt").read_text(encoding="utf-8") == reference_page.robots_txt()
 
     index = (website / "index.html").read_text(encoding="utf-8")

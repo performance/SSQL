@@ -28,9 +28,11 @@ writes keywords in capitals and a function directly before its `(`.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -430,22 +432,40 @@ def llms_full_txt(reference_md: str, constitution_md: str, version: str) -> str:
 SITEMAP_PAGES = ["", "reference.html", "llms.txt", "llms-full.txt"]
 
 
-def release_date(changelog: str) -> str:
-    """The date of the latest release: the first `## X.Y.Z (YYYY-MM-DD)`."""
-    found = re.search(r"^## [0-9][0-9.]* \((\d{4}-\d{2}-\d{2})\)", changelog, flags=re.M)
-    if not found:
-        raise ValueError("CHANGELOG.md has no dated release heading")
-    return found.group(1)
+def page_file(page: str) -> str:
+    """The file in website/ that serves a sitemap page."""
+    return page or "index.html"
 
 
-def sitemap_xml(lastmod: str) -> str:
-    urls = "".join(
-        f"  <url>\n    <loc>{SITE}{page}</loc>\n    <lastmod>{lastmod}</lastmod>\n  </url>\n"
-        for page in SITEMAP_PAGES
-    )
+def page_digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def sitemap_xml(website_dir: Path, today: str | None = None) -> str:
+    """The sitemap, each page dated by the day its content last changed.
+
+    The sitemap keeps a digest of each page in a comment at its top. A page
+    whose digest still matches keeps its date; a changed page, or a new one,
+    takes today's date. Building twice gives the same sitemap, so the build
+    check holds on any checkout."""
+    path = website_dir / "sitemap.xml"
+    previous = path.read_text(encoding="utf-8") if path.exists() else ""
+    dates = dict(re.findall(r"<loc>([^<]+)</loc>\s*<lastmod>([^<]+)</lastmod>", previous))
+    digests = dict(re.findall(r"^\s+(\S+) ([0-9a-f]{16})$", previous, flags=re.M))
+    today = today or date.today().isoformat()
+    lines, urls = [], []
+    for page in SITEMAP_PAGES:
+        name = page_file(page)
+        digest = page_digest((website_dir / name).read_text(encoding="utf-8"))
+        lastmod = dates.get(SITE + page) if digests.get(name) == digest else None
+        lines.append(f"     {name} {digest}\n")
+        urls.append(f"  <url>\n    <loc>{SITE}{page}</loc>\n    <lastmod>{lastmod or today}</lastmod>\n  </url>\n")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<!-- Each page's date is the day its content last changed; these digests\n"
+            "     tell website/reference_page.py whether it has changed since.\n"
+            f"{''.join(lines)}-->\n"
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-            f"{urls}</urlset>\n")
+            f"{''.join(urls)}</urlset>\n")
 
 
 def robots_txt() -> str:
@@ -459,15 +479,17 @@ def build(repo_root: Path, website_dir: Path, version: str) -> list[Path]:
     reference_md = (repo_root / "docs" / "reference" / "quick-reference.md").read_text(encoding="utf-8")
     constitution_md = (repo_root / "docs" / "reference" / "constitution.md").read_text(encoding="utf-8")
     written = []
-    for name, text in (
-        ("reference.html", reference_html(reference_md, version)),
-        ("llms.txt", llms_txt(version)),
-        ("llms-full.txt", llms_full_txt(reference_md, constitution_md, version)),
-        ("sitemap.xml", sitemap_xml(release_date((repo_root / "CHANGELOG.md").read_text(encoding="utf-8")))),
-        ("robots.txt", robots_txt()),
-    ):
+
+    def write(name: str, text: str) -> None:
         path = website_dir / name
         if not path.exists() or path.read_text(encoding="utf-8") != text:
             path.write_text(text, encoding="utf-8")
         written.append(path)
+
+    write("reference.html", reference_html(reference_md, version))
+    write("llms.txt", llms_txt(version))
+    write("llms-full.txt", llms_full_txt(reference_md, constitution_md, version))
+    write("robots.txt", robots_txt())
+    # Last, so it dates the pages as just written.
+    write("sitemap.xml", sitemap_xml(website_dir))
     return written

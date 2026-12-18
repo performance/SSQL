@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Each page's date is the day its content last changed; these digests
+     tell website/reference_page.py whether it has changed since.
+     index.html fa38365814fc6ba2
+     reference.html 26fcb2b6fcac6eb7
+     llms.txt b9a60c2cafc9d364
+     llms-full.txt a6015a8aa1e85692
+-->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://performance.github.io/SSQL/</loc>
-    <lastmod>2026-12-17</lastmod>
+    <lastmod>2026-12-18</lastmod>
   </url>
   <url>
     <loc>https://performance.github.io/SSQL/reference.html</loc>
-    <lastmod>2026-12-17</lastmod>
+    <lastmod>2026-12-18</lastmod>
   </url>
   <url>
     <loc>https://performance.github.io/SSQL/llms.txt</loc>
