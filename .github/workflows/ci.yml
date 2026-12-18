@@ -133,6 +133,9 @@ jobs:
       - name: Build website bundles
         run: uv run python3 website/build_site.py
 
+      - name: Browser for the website tests
+        run: uv run playwright install --with-deps chromium
+
       - name: Python binding and website tests
         run: uv run pytest
 
