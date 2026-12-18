@@ -387,15 +387,31 @@ def test_hero_example_is_a_corpus_query_with_its_compiled_sql():
     assert hero_sql.strip() == body, "the hero's SQL is the compiler's output"
 
 
-def test_nav_scrollspy_underline_indicator():
-    styles_css = (REPO_ROOT / "website" / "styles.css").read_text(encoding="utf-8")
-    app_js = (REPO_ROOT / "website" / "app.js").read_text(encoding="utf-8")
+@pytest.mark.parametrize("width", [1440, 390])
+def test_header_stays_and_marks_where_the_reader_is(playground_server, page, width):
+    """The header stays at the top as the page scrolls, and marks the link to
+    the part being read: in the header on the home page, in the contents list
+    on the quick reference. Above the first part, no link is marked."""
+    page.set_viewport_size({"width": width, "height": 850})
+    marked = "() => [...document.querySelectorAll('.site-nav a[aria-current=\"true\"]')].map(a => a.getAttribute('href'))"
+    page.goto(f"{playground_server}/index.html")
+    page.wait_for_timeout(300)
+    assert page.evaluate(marked) == [], "the introduction marks no link"
+    for section in ["playground", "tutorials", "downloads", "constitution", "karaka-system"]:
+        page.evaluate(f"document.getElementById('{section}').scrollIntoView(); window.scrollBy(0, 200)")
+        page.wait_for_timeout(200)
+        assert page.evaluate(marked) == [f"#{section}"], section
+        assert page.evaluate("document.querySelector('.site-header').getBoundingClientRect().top") == 0
 
-    assert "scroll-target-group: auto;" in styles_css
-    assert ".site-nav a:is(:target-current, .\\:target-current, [aria-current=\"true\"])" in styles_css
-    assert "border-block-end-color: var(--brand-primary);" in styles_css
-    assert "setupScrollSpy" in app_js
-    assert "IntersectionObserver" in app_js
+    page.goto(f"{playground_server}/reference.html")
+    page.wait_for_timeout(300)
+    headings = page.evaluate("[...document.querySelectorAll('.ref-main h2[id]')].map(h => h.id)")
+    for ident in [headings[0], headings[len(headings) // 2], headings[-2]]:
+        page.evaluate(f"document.getElementById('{ident}').scrollIntoView(); window.scrollBy(0, 100)")
+        page.wait_for_timeout(200)
+        current = page.evaluate("document.querySelector('nav.contents a[aria-current=\"true\"]')?.getAttribute('href')")
+        assert current == f"#{ident}", ident
+        assert page.evaluate("document.querySelector('.site-header').getBoundingClientRect().top") == 0
 
 
 def test_no_parens_project_context_and_sql_tab_sync(playground_server):

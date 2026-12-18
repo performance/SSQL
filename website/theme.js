@@ -159,8 +159,83 @@ function setupThemeToggle() {
   }
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", setupThemeToggle);
-} else {
+/**
+ * Where the reader is. The header stays at the top of the window; as the
+ * page scrolls, the link to the part being read is marked (`aria-current`),
+ * in the header on the home page and in the contents list on the quick
+ * reference. A part is being read once its top has passed just under the
+ * header; above the first linked part (the introduction) no link is marked.
+ * One rule for every browser.
+ */
+function setupLocation() {
+  const header = document.querySelector(".site-header");
+  const spies = [
+    { links: '.site-nav a[href^="#"]', parts: "main > section" },
+    { links: 'nav.contents a[href^="#"]', parts: ".ref-main h2[id]" },
+  ]
+    .map(({ links, parts }) => {
+      const anchors = [...document.querySelectorAll(links)];
+      const targets = [...document.querySelectorAll(parts)];
+      const byId = new Map(anchors.map((a) => [a.getAttribute("href").slice(1), a]));
+      return { anchors, targets, byId };
+    })
+    .filter((s) => s.anchors.length && s.targets.length);
+
+  // Brings the marked link into view inside its own list (the header's row
+  // scrolls sideways on a narrow screen, the contents list up and down)
+  // without moving the page.
+  const reveal = (link) => {
+    const box = link.closest(".site-nav, nav.contents");
+    if (!box) return;
+    const l = link.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (box.scrollWidth > box.clientWidth && (l.left < b.left || l.right > b.right)) {
+      box.scrollLeft += l.left - b.left - (b.width - l.width) / 2;
+    }
+    if (box.scrollHeight > box.clientHeight && (l.top < b.top || l.bottom > b.bottom)) {
+      box.scrollTop += l.top - b.top - (b.height - l.height) / 2;
+    }
+  };
+
+  let pending = false;
+  const update = () => {
+    pending = false;
+    const line = (header ? header.getBoundingClientRect().bottom : 0) + 24;
+    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    header?.classList.toggle("is-scrolled", window.scrollY > 4);
+    for (const { anchors, targets, byId } of spies) {
+      let current = null;
+      for (const t of targets) {
+        if (t.getBoundingClientRect().top <= line) current = t;
+      }
+      if (atEnd) current = targets[targets.length - 1];
+      const link = current && current.id ? byId.get(current.id) : null;
+      for (const a of anchors) {
+        if (a === link) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      }
+      if (link) reveal(link);
+    }
+  };
+  const schedule = () => {
+    if (!pending) {
+      pending = true;
+      requestAnimationFrame(update);
+    }
+  };
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule, { passive: true });
+  window.addEventListener("hashchange", schedule);
+  update();
+}
+
+function setupPage() {
   setupThemeToggle();
+  setupLocation();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", setupPage);
+} else {
+  setupPage();
 }

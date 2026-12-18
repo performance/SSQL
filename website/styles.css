@@ -330,14 +330,12 @@ textarea.code-textarea {
   padding-inline: 1.5rem;
 }
 
-/* Apple-Inspired Frosted Glass Header & Single-Line Navigation */
+/* The header stays at the top of the window, opaque, so the page never shows through it. */
 .site-header {
   position: sticky;
   inset-block-start: 0;
   z-index: 20;
-  background-color: color-mix(in oklab, var(--bg-surface) 84%, transparent);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background-color: var(--bg-surface);
   border-block-end: 1px solid var(--border-subtle);
 }
 
@@ -402,7 +400,6 @@ textarea.code-textarea {
   max-inline-size: 100%;
   overflow-x: auto;
   scrollbar-width: none;
-  scroll-target-group: auto;
 }
 
 .site-nav::-webkit-scrollbar {
@@ -457,18 +454,22 @@ textarea.code-textarea {
   color: var(--brand-primary);
 }
 
-/* Scrollspy active underline: uses :is() so older browsers don't drop the rule */
-.site-nav a:is(:target-current, .\:target-current, [aria-current="true"]) {
+/* Where the reader is: the part of the page being read ("true", set by
+   theme.js as the page scrolls) or the page itself (the quick reference). */
+.site-nav a:is([aria-current="true"], [aria-current="page"]) {
   color: var(--brand-primary);
   border-block-end-color: var(--brand-primary);
   font-weight: 700;
 }
 
-/* The page the reader is on (the quick reference). */
-.site-nav a[aria-current="page"] {
-  color: var(--brand-primary);
-  border-block-end-color: var(--brand-primary);
-  font-weight: 700;
+/* Once the page has scrolled, the header casts a light shadow, so it reads
+   as staying above the page. */
+.site-header {
+  transition: box-shadow 0.2s ease;
+}
+
+.site-header.is-scrolled {
+  box-shadow: 0 1px 10px color-mix(in oklab, var(--text-primary) 10%, transparent);
 }
 
 main section[id] {

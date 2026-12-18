@@ -458,70 +458,6 @@ const badgeDiags = document.getElementById("badge-diags");
    Theme, Font Pairing, and Font Size Scaling (`Aa` Appearance Control)
    ========================================================================== */
 /* ==========================================================================
-   Scrollspy Navigation Indicator (scroll-target-group + IntersectionObserver)
-   ========================================================================== */
-function setupScrollSpy() {
-  const navLinks = document.querySelectorAll('.site-nav a[href^="#"]');
-  const sections = document.querySelectorAll("main section[id]");
-  if (!navLinks.length || !sections.length) return;
-
-  const supportsScrollTargetGroup =
-    typeof CSS !== "undefined" && CSS.supports("scroll-target-group: auto");
-
-  const setActiveByHref = (targetHref) => {
-    navLinks.forEach((link) => {
-      const isActive = link.getAttribute("href") === targetHref;
-      if (!supportsScrollTargetGroup) {
-        link.classList.toggle(":target-current", isActive);
-      } else {
-        link.classList.remove(":target-current");
-      }
-      link.setAttribute("aria-current", isActive ? "true" : "false");
-    });
-  };
-
-  navLinks.forEach((link) => {
-    link.addEventListener("click", () => {
-      setActiveByHref(link.getAttribute("href"));
-    });
-  });
-
-  if (supportsScrollTargetGroup) {
-    const syncAriaCurrent = () => {
-      const currentLink = document.querySelector(".site-nav a:target-current");
-      navLinks.forEach((link) => {
-        link.classList.remove(":target-current");
-        link.setAttribute("aria-current", link === currentLink ? "true" : "false");
-      });
-    };
-    const scheduleSync = () => {
-      syncAriaCurrent();
-      requestAnimationFrame(() => {
-        syncAriaCurrent();
-        requestAnimationFrame(syncAriaCurrent);
-      });
-      setTimeout(syncAriaCurrent, 60);
-    };
-    scheduleSync();
-    document.addEventListener("scroll", scheduleSync, { passive: true });
-    document.addEventListener("scrollend", scheduleSync, { passive: true });
-  } else if ("IntersectionObserver" in window) {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const id = entry.target.getAttribute("id");
-            setActiveByHref(`#${id}`);
-          }
-        });
-      },
-      { rootMargin: "-50% 0px -50% 0px", threshold: 0 }
-    );
-    sections.forEach((section) => observer.observe(section));
-  }
-}
-
-/* ==========================================================================
    Tabs Setup
    ========================================================================== */
 function setupTabs(tabSelector, panelSelector) {
@@ -2622,7 +2558,6 @@ function renderConstitutionSection() {
    Event Wiring & Initialization
    ========================================================================== */
 async function bootstrap() {
-  setupScrollSpy();
   setupTabs(".editor-pane .pane-tab", ".editor-panel");
   setupTabs(".output-pane .pane-tab", ".output-panel");
 
